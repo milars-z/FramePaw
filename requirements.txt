@@ -1,0 +1,6 @@
+# Conversion only. Python 3.13 x64 recommended. The generated website uses no Python.
+onnx==1.23.2
+numpy==2.5.5
+ml_dtypes==0.7.0
+protobuf==7.37.0
+typing_extensions==4.16.0

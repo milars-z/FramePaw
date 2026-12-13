@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href="./paw.svg" />
+    <title>帧爪 FramePaw · 宠物 GIF 工作室</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <button id="home" aria-label="回到首页">
+          <img src="./paw.svg" alt="" />帧爪 <span>FramePaw</span>
+        </button>
+        <div class="right">
+          <button id="clear" hidden>清空本次素材</button
+          ><button id="privacy"><span class="dot"></span>仅在浏览器处理</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <div id="error" role="alert" hidden></div>
+      <section id="start">
+        <div class="intro">
+          <img src="./wave.png" alt="" class="leftCat" /><img src="./peek.png" alt="" class="rightCat" />
+          <h1>把它的<span>小表情</span>，<br class="mobile" />做成 GIF</h1>
+          <p>挑一段视频，自动找出宠物动作，做成会动的聊天贴纸。</p>
+        </div>
+        <button id="drop">
+          <svg width="66" height="56" viewBox="0 0 66 56" aria-hidden="true">
+            <g stroke-linecap="round" stroke-linejoin="round" stroke-width="3">
+              <rect
+                x="7"
+                y="9"
+                width="42"
+                height="34"
+                rx="7"
+                fill="#ffe2a9"
+                stroke="#352f32"
+                transform="rotate(-12 28 26)"
+              />
+              <rect x="14" y="13" width="45" height="35" rx="8" fill="#fffdf7" stroke="#352f32" />
+              <path d="M31 23v15l13-8z" fill="#ff683d" stroke="#ff683d" />
+              <path d="M56 4v8m-4-4h8" stroke="#f26544" />
+            </g>
+          </svg>
+          <b>把宠物视频拖到这里</b>
+          <span class="primary">＋　选择视频</span>
+          <small>支持浏览器可播放的 MP4、WebM 等 · 最长 3 分钟</small>
+        </button>
+        <input id="file" type="file" accept="video/*" hidden />
+        <div class="samples">
+          <h3>用样片试试</h3>
+          <button data-demo="solo">
+            <img src="./solo.jpg" alt="" /><span>盯紧小玩具<small>小猫扑抓 · 2.5 秒</small></span
+            ><i>▶</i>
+          </button>
+          <button data-demo="duo">
+            <img src="./duo.jpg" alt="" /><span>两只一起玩<small>双猫分屏 · 3 秒</small></span
+            ><i>▶</i>
+          </button>
+        </div>
+      </section>
+      <section id="editor" hidden>
+        <h2>挑一段喜欢的动作</h2>
+        <div class="layout">
+          <article>
+            <div class="stage">
+              <div id="screen">
+                <video id="video" muted playsinline preload="auto"></video
+                ><canvas id="mask" title="点宠物的脸，设置特写中心"></canvas>
+              </div>
+            </div>
+            <div class="line">
+              <button id="play">▶ 播放选段</button
+              ><input id="seek" aria-label="播放位置" type="range" step=".01" min="0" /><small
+                id="clock"
+              ></small>
+            </div>
+            <div class="line wrap">
+              <div id="targets"></div>
+              <label><input id="show" type="checkbox" checked /> 彩色蒙版</label>
+            </div>
+            <small id="hint"></small>
+            <div id="clips"></div>
+          </article>
+          <aside>
+            <div class="line">
+              <h3>贴纸效果</h3>
+              <span id="duration"></span>
+            </div>
+            <div class="options" id="styles">
+              <button data-style="sticker" class="on">白边贴纸</button
+              ><button data-style="real">原色</button><button data-style="pixel">像素</button>
+            </div>
+            <label class="field"
+              >背景<select id="bg">
+                <option value="clear">透明</option>
+                <option value="cream">奶油色</option>
+                <option value="still">静止原景 · 模糊填补</option>
+              </select></label
+            >
+            <label class="field"
+              >镜头<select id="view">
+                <option value="auto">自动取景</option>
+                <option value="group">完整动作 · 固定镜头</option>
+                <option value="face">神态特写</option>
+              </select></label
+            >
+            <input
+              id="caption"
+              maxlength="14"
+              placeholder="加一句话，例如「你再说一遍？」"
+              aria-label="贴纸文字"
+            />
+            <details>
+              <summary>更多设置</summary>
+              <div class="line">
+                <label>从 <input type="number" id="from" min="0" step=".01" /> 秒</label
+                ><label>到 <input type="number" id="to" min=".4" step=".01" /> 秒</label>
+              </div>
+              <label class="field"
+                >帧率<select id="fps">
+                  <option>5</option>
+                  <option>8</option>
+                  <option>10</option>
+                  <option selected>12</option>
+                  <option>15</option>
+                  <option>20</option>
+                  <option>24</option>
+                </select></label
+              >
+              <label class="field"
+                >边长<select id="size">
+                  <option>240</option>
+                  <option selected>360</option>
+                  <option>480</option>
+                </select></label
+              >
+              <label class="line"
+                >Q 化简化 <input type="range" min="0" max="100" value="12" id="q" /><output id="qv"
+                  >12</output
+                ></label
+              >
+              <label><input type="checkbox" id="bounce" /> 往返循环</label>
+              <label><input type="checkbox" id="sensitive" /> 灵敏识别</label>
+              <p class="help">
+                每段 0.4–10 秒。Q 值只简化颜色和像素，不改变体型。多宠同框和静止原景使用固定镜头。
+              </p>
+            </details>
+            <button class="primary" id="make">生成 GIF</button>
+            <small>完成后自动释放输入视频和蒙版。请及时下载成品。</small>
+          </aside>
+        </div>
+      </section>
+      <section id="busy" hidden>
+        <img src="./wave.png" alt="" />
+        <h2 id="action"></h2>
+        <progress max="1" value="0"></progress>
+        <p id="message" aria-live="polite"></p>
+        <button id="cancel">取消并清空</button>
+      </section>
+      <section id="result" hidden>
+        <h2>你的表情包做好了</h2>
+        <div class="checker"><img id="gif" alt="生成的宠物动图" /></div>
+        <p id="summary"></p>
+        <a id="save" download="FramePaw.gif" class="primary">下载 GIF</a
+        ><button id="again">再选一段视频</button>
+        <small>原片已释放。刷新或清空后，未下载的成品也会消失。</small>
+      </section>
+    </main>
+    <footer><span>FramePaw　·　宠物动图工作室</span><button id="about">素材与开源说明</button></footer>
+    <dialog id="info">
+      <h2 id="infoTitle"></h2>
+      <p id="infoText"></p>
+      <button id="close" class="primary">知道了</button>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

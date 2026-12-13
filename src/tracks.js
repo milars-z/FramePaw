@@ -1,0 +1,228 @@
+export function overlap(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x),
+    h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  const s = Math.max(0, w) * Math.max(0, h)
+  return s / (a.w * a.h + b.w * b.h - s)
+}
+export const center = (a) => [a.x + a.w * 0.5, a.y + a.h * 0.5]
+export const color = (id) =>
+  ['#00debf', '#ff9051', '#9780ff', '#ff659b', '#ffe430', '#4dc3ff'][id - 1] ||
+  'hsl(' + id * 137.508 + ' 80% 56%)'
+export function describe(d, mask, rgb) {
+  // Masked spatial colour histograms. Do not sample the surrounding room.
+  const hist = Array(48).fill(0),
+    sums = Array.from({ length: 12 }, () => [0, 0, 0, 0])
+  let n = 0,
+    edge = 0
+  for (let i = 0; i < 4096; i++) {
+    if (mask[i] < 142) continue
+    const x = (i % 64) * 8 + 4,
+      y = (i >> 6) * 8 + 4
+    if (x < d.x || y < d.y || x > d.x + d.w || y > d.y + d.h) continue
+    const p = (y * 512 + x) * 4,
+      r = rgb[p],
+      g = rgb[p + 1],
+      b = rgb[p + 2],
+      light = (r + g + b) / 3
+    const k = Math.min(3, Math.floor(light / 64)) * 3 + (r - b > 25 ? 1 : b - r > 13 ? 2 : 0)
+    const q = (x > d.x + d.w * 0.5 ? 1 : 0) + (y > d.y + d.h * 0.5 ? 2 : 0)
+    hist[q * 12 + k]++
+    const s = sums[k]
+    s[0] += r
+    s[1] += g
+    s[2] += b
+    s[3]++
+    edge += Math.abs(g - rgb[p + 5])
+    n++
+  }
+  if (n < 3) return null
+  return {
+    hist: hist.map((v) => v / n),
+    sharp: edge / n,
+    area: n,
+    palette: sums
+      .sort((a, b) => b[3] - a[3])
+      .filter((s) => s[3])
+      .slice(0, 4)
+      .map((s) => s.slice(0, 3).map((c) => Math.round(c / s[3]))),
+  }
+}
+export const affinity = (a, b) => a.hist.reduce((n, v, i) => n + Math.min(v, b.hist[i]), 0)
+export function score(a, b, dt = 0) {
+  // Animal class labels can flicker under blur. Require continuity for a class change.
+  if (!a.kind || !b.kind) return -1
+  if (
+    a.kind !== b.kind &&
+    overlap(a, b) < 0.13 &&
+    (!([15, 16].includes(a.kind) && [15, 16].includes(b.kind)) || affinity(a, b) < 0.15)
+  )
+    return -1
+  const [x, y] = center(a),
+    [u, v] = center(b),
+    size = Math.max(38, Math.hypot(a.w, a.h))
+  const dr =
+    Math.min(Math.hypot(x - u, y - v), Math.hypot(x + (a.vx || 0) * dt - u, y + (a.vy || 0) * dt - v)) /
+    size
+  if (dr > 1.35) return -1
+  return (
+    0.27 * overlap(a, b) +
+    0.33 * Math.max(0, 1 - dr) +
+    0.3 * affinity(a, b) +
+    0.1 * Math.max(0, 1 - Math.abs(x - u) / Math.max(a.w, b.w))
+  )
+}
+export function match(refs, objs, t, min = 0.33) {
+  const pairs = []
+  for (const a of refs)
+    for (const b of objs) {
+      const s = score(a, b, t - a.t)
+      if (s > min) pairs.push({ a, b, s })
+    }
+  const used = new Set()
+  for (const { a, b } of pairs.sort((x, y) => y.s - x.s)) {
+    if (used.has(a.track) || b.track) continue
+    b.track = a.track
+    used.add(a.track)
+    const dt = Math.max(0.05, t - a.t)
+    b.vx = 0.55 * (a.vx || 0) + (0.45 * (center(b)[0] - center(a)[0])) / dt
+    b.vy = 0.55 * (a.vy || 0) + (0.45 * (center(b)[1] - center(a)[1])) / dt
+  }
+}
+export function track(frames, threshold) {
+  const active = new Map()
+  let uid = 0,
+    last,
+    shot = 0
+  for (const f of frames) {
+    if (last && f.thumb.reduce((s, v, i) => s + Math.abs(v - last.thumb[i]), 0) / 64 > 52) {
+      active.clear()
+      shot++
+    }
+    last = f
+    f.shot = shot
+    const refs = [...active.values()].filter((d) => f.t - d.t <= 0.82)
+    const animals = f.objects.filter((d) => d.kind)
+    const fresh = animals.filter((d) => d.score >= threshold)
+    match(refs, fresh, f.t, 0.29)
+    const weak = f.objects.filter((d) => d.kind && d.score < threshold)
+    match(
+      refs.filter((d) => !fresh.some((x) => x.track === d.track)),
+      weak,
+      f.t,
+      0.43,
+    )
+    f.pets = []
+    for (const d of [...fresh, ...weak]) {
+      if (!d.track && d.score < threshold) continue
+      // A small low-confidence region adjoining a large pet is often its tail.
+      // Existing tracks survive, as do small animals in sensitive mode.
+      if (
+        !d.track &&
+        threshold > 0.2 &&
+        d.score < 0.46 &&
+        animals.some((a) => a.score > d.score && a.area > 4 * d.area)
+      )
+        continue
+      d.track ||= ++uid
+      d.t = f.t
+      const prev = active.get(d.track)
+      if (!prev || d.area >= prev.area * 0.32 || f.t - prev.t > 0.45) active.set(d.track, d)
+      f.pets.push(d)
+    }
+    f.pets.sort((a, b) => a.track - b.track)
+  }
+  const votes = new Map()
+  for (const f of frames)
+    for (const d of f.pets) {
+      if (!votes.has(d.track)) votes.set(d.track, {})
+      const v = votes.get(d.track)
+      v[d.label] = (v[d.label] || 0) + d.score
+    }
+  for (const f of frames)
+    for (const d of f.pets) {
+      d.label = Object.entries(votes.get(d.track)).sort((a, b) => b[1] - a[1])[0][0]
+    }
+  return uid
+}
+export function nearest(frames, t) {
+  return frames.reduce((a, b) => (Math.abs(t - a.t) <= Math.abs(t - b.t) ? a : b))
+}
+export function preview(frames, t) {
+  const base = nearest(frames, t),
+    next = frames[frames.indexOf(base) + (base.t < t ? 1 : -1)]
+  if (!next || next.shot !== base.shot) return base
+  const fraction = (t - base.t) / (next.t - base.t)
+  return {
+    ...base,
+    pets: base.pets.map((d) => {
+      const pair = next.pets.find((a) => a.track === d.track)
+      if (!pair) return d
+      const [x, y] = center(d),
+        [u, v] = center(pair)
+      return { ...d, dx: (u - x) * fraction, dy: (v - y) * fraction }
+    }),
+  }
+}
+export function interaction(f, prev) {
+  let best = 0
+  function gap(a, b) {
+    const [x, y] = center(a),
+      [u, v] = center(b)
+    return Math.hypot((x - u) / ((a.w + b.w) / 2), (y - v) / ((a.h + b.h) / 2))
+  }
+  for (const a of f.pets)
+    for (const b of f.pets)
+      if (a.track < b.track) {
+        const before = prev?.pets.find((d) => d.track === a.track),
+          other = prev?.pets.find((d) => d.track === b.track)
+        const distance = gap(a, b),
+          approach = before && other ? Math.max(0, gap(before, other) - distance) : 0
+        if (distance < 1.55) best = Math.max(best, Math.min(1, 1.55 - distance + 0.55 * approach))
+      }
+  return best
+}
+export function moment(f, prev) {
+  let m = 0
+  for (const a of f.pets) {
+    const b = prev?.pets.find((b) => a.track === b.track)
+    let delta = 0
+    if (b) {
+      let diff = 0
+      for (let i = 0; i < a.mask.length; i++) diff += Math.abs(a.mask[i] - b.mask[i]) / 255
+      delta = Math.min(0.55, diff / Math.max(4, a.area))
+    }
+    m += a.score * 0.48 + Math.min(0.28, a.sharp * 0.018) + delta * 0.9 + (a.face?.votes ? 0.68 : 0)
+  }
+  return m + Number(f.pets.length >= 2) * 0.28 + 0.62 * interaction(f, prev)
+}
+export function clips(frames, duration) {
+  const list = []
+  let curr
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i]
+    if (!f.pets.length) continue
+    if (!curr || curr.shot !== f.shot || f.t - curr.last > 0.8 || f.t - curr.first >= 3.5) {
+      curr = { first: f.t, shot: f.shot, peak: f.t, best: -1, multi: false, faces: false }
+      list.push(curr)
+    }
+    curr.last = f.t
+    const rank = moment(f, frames[i - 1])
+    if (rank > curr.best) {
+      curr.peak = f.t
+      curr.best = rank
+    }
+    curr.multi ||= f.pets.length > 1
+    curr.close ||= interaction(f, frames[i - 1]) > 0.48
+    curr.faces ||= f.pets.some((a) => a.face)
+  }
+  for (const c of list) {
+    const same = frames.filter((f) => f.shot === c.shot)
+    c.start = Math.max(same[0].t, c.first - 0.25)
+    c.end = Math.min(duration, same.at(-1).t + 0.25, c.last + 0.44)
+    if (c.end - c.start < 0.39) {
+      c.start = Math.max(0, c.end - 0.4)
+      c.end = Math.min(duration, c.start + 0.4)
+    }
+  }
+  return list.sort((a, b) => b.best - a.best)
+}

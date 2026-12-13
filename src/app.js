@@ -1,0 +1,483 @@
+import { track, clips, nearest, color, match, preview } from './tracks.js'
+import { overlay, camera, capture, background, paint, encode } from './render.js'
+const $ = (id) => document.getElementById(id),
+  video = $('video'),
+  mask = $('mask'),
+  ctx = mask.getContext('2d')
+const text = (id, value) => ($(id).textContent = value)
+let worker,
+  source,
+  output,
+  frames = [],
+  ids = new Set(),
+  pin = null,
+  style = 'sticker',
+  loop = false,
+  token = 0,
+  rejectPending
+function screen(id) {
+  for (const key of ['start', 'busy', 'editor', 'result']) $(key).hidden = key !== id
+  $('clear').hidden = id === 'start' || id === 'busy'
+  $('error').hidden = true
+  window.scrollTo(0, 0)
+}
+function progress(value, msg) {
+  document.querySelector('progress').value = value
+  text('message', msg)
+}
+function release() {
+  token++
+  loop = false
+  rejectPending?.(new Error('已取消'))
+  rejectPending = null
+  worker?.terminate()
+  worker = null
+  video.pause()
+  video.removeAttribute('src')
+  video.load()
+  if (source) URL.revokeObjectURL(source)
+  source = null
+  frames = []
+  pin = null
+  ids.clear()
+  mask.width = 1
+  mask.height = 1
+  for (const k of ['targets', 'clips', 'hint', 'clock', 'duration']) $(k).replaceChildren()
+  for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
+  $('seek').value = 0
+}
+function clear() {
+  release()
+  document.querySelector('details').open = false
+  $('view').value = 'auto'
+  $('bg').value = 'clear'
+  $('sensitive').checked = false
+  if (output) URL.revokeObjectURL(output)
+  output = null
+  $('gif').removeAttribute('src')
+  $('save').removeAttribute('href')
+  text('summary', '')
+  screen('start')
+}
+for (const key of ['cancel', 'clear', 'again', 'home']) $(key).onclick = clear
+window.addEventListener('pagehide', clear)
+function check(n) {
+  if (n !== token) throw Error('已取消')
+}
+function fail(e) {
+  clear()
+  $('error').hidden = false
+  text('error', e.message || '处理出现错误，请尝试短片。')
+}
+function media(event, n, action) {
+  return new Promise((resolve, reject) => {
+    check(n)
+    const cleanup = () => {
+      clearTimeout(timer)
+      video.removeEventListener(event, ok)
+      video.removeEventListener('error', bad)
+      rejectPending = null
+    }
+    const ok = () => {
+      cleanup()
+      resolve()
+    }
+    const bad = () => {
+      cleanup()
+      reject(Error('无法解码视频。请试用 H.264 MP4 或 WebM。'))
+    }
+    const timer = setTimeout(bad, 18000)
+    rejectPending = bad
+    video.addEventListener(event, ok)
+    video.addEventListener('error', bad)
+    action()
+  })
+}
+async function seek(t, n) {
+  check(n)
+  if (Math.abs(video.currentTime - t) < 0.00001 && !video.seeking && video.readyState >= 2) return
+  await media('seeked', n, () => (video.currentTime = t))
+}
+async function detect(t, n, face) {
+  await seek(t, n)
+  check(n)
+  const bitmap = await createImageBitmap(video)
+  if (n !== token) {
+    bitmap.close()
+    throw Error('已取消')
+  }
+  return new Promise((resolve, reject) => {
+    rejectPending = reject
+    worker.onerror = (e) => reject(Error(e.message || '浏览器推理失败，请检查本地依赖。'))
+    worker.onmessage = (e) => {
+      rejectPending = null
+      if (e.data.error)
+        reject(
+          Error('模型未就绪。请检查部署文件或浏览器的 WebAssembly 支持。' + e.data.error.slice(0, 110)),
+        )
+      else resolve({ ...e.data, t })
+    }
+    worker.postMessage({ bitmap, face }, [bitmap])
+  })
+}
+async function open(input) {
+  clear()
+  const n = token
+  screen('busy')
+  text('action', '正在找宠物和动作')
+  progress(0, '在浏览器内准备模型…')
+  try {
+    const blob = typeof input === 'string' ? await (await fetch('./' + input + '.mp4')).blob() : input
+    check(n)
+    if (blob.size > 300 * 1024 ** 2) throw Error('请选择 300 MB 以内的视频。')
+    source = URL.createObjectURL(blob)
+    $('file').value = ''
+    await media('loadeddata', n, () => (video.src = source))
+    const d = video.duration
+    if (!isFinite(d) || d < 0.4 || d > 180) throw Error('请选择 0.4–180 秒的短片。')
+    worker = new Worker('./infer.js', { type: 'module' })
+    const count = Math.ceil(d * 4)
+    for (let i = 0; i < count; i++) {
+      const f = await detect(i / 4, n, true)
+      check(n)
+      frames.push(f)
+      progress((i + 1) / count, '查找动作　' + (i + 1) + ' / ' + count + '　·　原片留在此标签页')
+    }
+    const { w, h } = frames[0].frame
+    mask.width = w
+    mask.height = h
+    $('screen').style.width = 'min(100%, ' + Math.round((394 * w) / h) + 'px)'
+    $('screen').style.aspectRatio = video.videoWidth + '/' + video.videoHeight
+    $('seek').max = d
+    for (const k of ['from', 'to']) $(k).max = d
+    screen('editor')
+    analyse()
+  } catch (e) {
+    if (n === token) fail(e)
+  }
+}
+$('drop').onclick = () => $('file').click()
+$('file').onchange = (e) => {
+  if (e.target.files[0]) open(e.target.files[0])
+}
+$('drop').ondragover = (e) => {
+  e.preventDefault()
+  $('drop').classList.add('drag')
+}
+$('drop').ondragleave = () => $('drop').classList.remove('drag')
+$('drop').ondrop = (e) => {
+  e.preventDefault()
+  $('drop').classList.remove('drag')
+  if (e.dataTransfer.files[0]) open(e.dataTransfer.files[0])
+}
+for (const b of document.querySelectorAll('[data-demo]')) b.onclick = () => open(b.dataset.demo)
+const from = () => Number($('from').value),
+  to = () => Number($('to').value)
+function segment() {
+  return frames.filter((f) => f.t >= from() - 0.12 && f.t < to())
+}
+function analyse() {
+  for (const f of frames)
+    for (const d of f.objects) {
+      delete d.track
+      delete d.vx
+      delete d.vy
+    }
+  let count = track(frames, $('sensitive').checked ? 0.145 : 0.3)
+  if (!count && !$('sensitive').checked) {
+    $('sensitive').checked = true
+    return analyse()
+  }
+  const cuts = clips(frames, video.duration)
+  $('clips').replaceChildren()
+  if (!cuts.length) cuts.push({ start: 0, end: Math.min(video.duration, 3), peak: 0 })
+  cuts.forEach((c, i) => {
+    const b = document.createElement('button')
+    b.textContent =
+      (i === 0 ? '★ ' : '') +
+      (c.close ? '靠近' : c.multi ? '同框' : c.faces ? '神态' : '动作') +
+      '　' +
+      c.start.toFixed(1) +
+      '–' +
+      c.end.toFixed(1) +
+      's'
+    b.onclick = () => {
+      pause()
+      $('from').value = c.start.toFixed(2)
+      $('to').value = c.end.toFixed(2)
+      for (const el of $('clips').children) el.classList.toggle('on', el === b)
+      video.currentTime = c.peak
+      targets()
+    }
+    $('clips').append(b)
+  })
+  $('clips').firstElementChild.click()
+}
+$('sensitive').onchange = analyse
+function targets() {
+  const all = segment().flatMap((f) => f.pets),
+    counts = new Map()
+  for (const a of all) counts.set(a.track, (counts.get(a.track) || 0) + 1)
+  ids = new Set(
+    all.filter((a) => counts.get(a.track) > 1 || a.score > 0.5 || all.length === 1).map((a) => a.track),
+  )
+  if (!ids.size && all.length) ids.add(all[0].track)
+  pin = null
+  $('targets').replaceChildren()
+  for (const id of [...counts.keys()].sort((a, b) => a - b)) {
+    const a = all.filter((d) => d.track === id).sort((a, b) => b.score - a.score)[0]
+    const b = document.createElement('button')
+    b.style.setProperty('--c', color(id))
+    b.append(document.createElement('i'), a.label + ' ' + id)
+    const coat = document.createElement('span')
+    coat.className = 'coat'
+    coat.setAttribute('aria-label', '蒙版内主色')
+    for (const rgb of a.palette.slice(0, 3)) {
+      const swatch = document.createElement('span')
+      swatch.style.backgroundColor = 'rgb(' + rgb.join(',') + ')'
+      coat.append(swatch)
+    }
+    b.append(coat)
+    b.dataset.id = id
+    b.title = '选择或取消这只宠物'
+    b.onclick = () => {
+      if (ids.has(id)) ids.delete(id)
+      else ids.add(id)
+      pin = null
+      update()
+    }
+    $('targets').append(b)
+  }
+  update()
+}
+function update() {
+  const d = to() - from()
+  text('duration', d.toFixed(2) + ' 秒')
+  $('make').disabled =
+    !ids.size ||
+    d < 0.3999 ||
+    d > 10 ||
+    from() < 0 ||
+    to() > video.duration + 0.005 ||
+    !Number.isFinite(d)
+  for (const b of $('targets').children) {
+    b.classList.toggle('on', ids.has(+b.dataset.id))
+    b.setAttribute('aria-pressed', ids.has(+b.dataset.id))
+  }
+  const selected = segment()
+    .flatMap((f) => f.pets)
+    .filter((a) => ids.has(a.track))
+  const hasFace = selected.some((a) => a.face)
+  const multi = ids.size > 1,
+    still = $('bg').value === 'still'
+  $('view').disabled = multi || still
+  text(
+    'hint',
+    !ids.size
+      ? '请点选一个目标。漏检时请试试更多设置中的灵敏识别。'
+      : d > 10 || d < 0.3999
+        ? '请在更多设置中选择 0.4–10 秒。'
+        : still
+          ? '背景只计算一次。静止原景会模糊填补被挡住的位置，仍可能留下人影。'
+          : multi
+            ? '固定机位保留相对位置。点彩色标签可单选，点脸部可设特写。'
+            : pin
+              ? '已手动指定脸部位置。切换镜头可取消。'
+              : hasFace
+                ? '检测到猫脸。点画面可重新指定特写位置。'
+                : '点宠物脸部设置特写中心，或保留完整动作。',
+  )
+  draw()
+}
+function draw() {
+  if (!frames.length || $('editor').hidden) return
+  const t = video.currentTime
+  $('seek').value = t
+  text('clock', t.toFixed(2) + 's')
+  ctx.clearRect(0, 0, mask.width, mask.height)
+  if ($('show').checked) overlay(ctx, preview(frames, t), ids)
+}
+mask.onclick = (e) => {
+  const r = mask.getBoundingClientRect(),
+    f = preview(frames, video.currentTime)
+  const x = ((e.clientX - r.left) / r.width) * mask.width + f.frame.x,
+    y = ((e.clientY - r.top) / r.height) * mask.height + f.frame.y
+  const a = f.pets.find((d) => d.mask[((y - (d.dy || 0)) >> 3) * 64 + ((x - (d.dx || 0)) >> 3)] > 105)
+  if (!a) return
+  ids = new Set([a.track])
+  pin = [(x - a.x) / a.w, (y - a.y) / a.h]
+  $('view').value = 'face'
+  if ($('bg').value === 'still') $('bg').value = 'clear'
+  update()
+}
+function pause() {
+  video.pause()
+  loop = false
+  text('play', '▶ 播放选段')
+}
+$('play').onclick = () => {
+  if (loop) return pause()
+  video.currentTime = from()
+  loop = true
+  text('play', 'Ⅱ 暂停')
+  video.play().catch(pause)
+  function tick() {
+    if (!loop) return
+    if (video.currentTime >= to() || video.ended) {
+      video.currentTime = from()
+      if (video.paused) video.play().catch(pause)
+    }
+    draw()
+    requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+}
+$('seek').oninput = () => {
+  pause()
+  video.currentTime = +$('seek').value
+}
+video.onseeked = draw
+$('show').onchange = draw
+for (const k of ['from', 'to'])
+  $(k).onchange = () => {
+    pause()
+    video.currentTime = from()
+    targets()
+  }
+$('view').onchange = () => {
+  pin = null
+  update()
+}
+$('bg').onchange = update
+$('q').oninput = () => text('qv', $('q').value)
+for (const b of $('styles').children)
+  b.onclick = () => {
+    style = b.dataset.style
+    for (const a of $('styles').children) a.classList.toggle('on', a === b)
+  }
+function exportFrame(raw, guide, last) {
+  const pets = raw.objects.filter((a) => a.kind).map((a) => ({ ...a, t: raw.t, track: null }))
+  match(guide.pets, pets, raw.t, 0.29)
+  if (last && last.shot === guide.shot)
+    match(
+      last.selected.filter((a) => !pets.some((b) => b.track === a.track)),
+      pets,
+      raw.t,
+      0.38,
+    )
+  const selected = pets.filter((a) => ids.has(a.track))
+  // Suppress mask chatter only at uncertain edges, never drag trails from a fast move.
+  for (const d of selected) {
+    const b = last?.selected.find((a) => a.track === d.track)
+    if (!b || last.shot !== guide.shot || Math.hypot(d.x - b.x, d.y - b.y) > 13) continue
+    d.mask = d.mask.map((v, i) =>
+      v > 45 && v < 205 && Math.abs(v - b.mask[i]) < 90 ? 0.76 * v + 0.24 * b.mask[i] : v,
+    )
+  }
+  for (const a of selected) {
+    const b = guide.pets.find((b) => b.track === a.track)
+    if (!a.face && b?.face)
+      a.face = {
+        x: a.x + ((b.face.x - b.x) * a.w) / b.w,
+        y: a.y + ((b.face.y - b.y) * a.h) / b.h,
+        w: (b.face.w * a.w) / b.w,
+      }
+  }
+  return { ...raw, selected, shot: guide.shot }
+}
+$('make').onclick = async () => {
+  pause()
+  const n = token,
+    opt = {
+      style,
+      bg: $('bg').value,
+      caption: $('caption').value.trim(),
+      fps: +$('fps').value,
+      size: +$('size').value,
+      q: +$('q').value,
+      bounce: $('bounce').checked,
+    }
+  const start = from(),
+    count = Math.max(2, Math.round((to() - start) * opt.fps)),
+    samples = [],
+    work = []
+  screen('busy')
+  text('action', '逐帧保留动作和神态')
+  progress(0, '准备蒙版…')
+  try {
+    for (let i = 0; i < count; i++) {
+      const t = start + ((to() - start) * i) / count,
+        guide = nearest(frames, t)
+      let raw = guide
+      if (Math.abs(t - guide.t) > 0.001) raw = await detect(t, n, false)
+      else await seek(t, n)
+      check(n)
+      const f = exportFrame(raw, guide, work.at(-1))
+      work.push(f)
+      if (opt.bg === 'still' && i % Math.ceil(count / 9) === 0)
+        samples.push({ img: capture(video, f.frame), objects: f.objects })
+      progress((0.72 * (i + 1)) / count, '精细抠图　' + (i + 1) + ' / ' + count)
+    }
+    const plate = samples.length ? background(samples, work[0].frame) : null
+    let gaps = 0
+    for (const f of work) if (!f.selected.length) gaps++
+    if (gaps > count * 0.45) throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
+    const cams = camera(work, plate ? 'group' : $('view').value, pin)
+    const pixels = []
+    for (let i = 0; i < count; i++) {
+      const f = work[i]
+      if (!f.selected.length) {
+        const prev = work[i - 1],
+          next = work[i + 1]
+        if (prev?.selected.length && next?.selected.length && prev.shot === next.shot) {
+          f.selected = prev.selected.filter((a) => next.selected.some((b) => b.track === a.track))
+        }
+      }
+      await seek(f.t, n)
+      check(n)
+      pixels.push(paint(video, f, cams[i], plate, opt))
+      progress(0.72 + (0.26 * (i + 1)) / count, '绘制贴纸　' + (i + 1) + ' / ' + count)
+    }
+    text('action', '生成循环 GIF')
+    await new Promise((r) => setTimeout(r, 30))
+    check(n)
+    const result = encode(pixels, opt)
+    release()
+    output = URL.createObjectURL(result.blob)
+    $('gif').src = output
+    $('save').href = output
+    text(
+      'summary',
+      result.count +
+        ' 帧 · ' +
+        opt.size +
+        ' px · ' +
+        (result.blob.size / 1024).toFixed(0) +
+        ' KB' +
+        (result.same
+          ? ' · 画面无变化，建议换一段动作。'
+          : gaps
+            ? ' · 有 ' + gaps + ' 帧未检出所选宠物，请检查效果。'
+            : ''),
+    )
+    screen('result')
+  } catch (e) {
+    if (n === token) fail(e)
+  }
+}
+function info(title, msg) {
+  text('infoTitle', title)
+  text('infoText', msg)
+  $('info').showModal()
+}
+$('close').onclick = () => $('info').close()
+$('privacy').onclick = () =>
+  info(
+    '原片留在当前标签页',
+    '视频由浏览器解码，模型在本机运行。应用不上传原片，不保存历史。完成、取消或离开页面时释放原片与分析数据。成品只在当前页临时预览，下载后由你保管。\n\n浏览器和操作系统可能自行使用临时缓存。清空不会删除原始文件或已下载文件。',
+  )
+$('about').onclick = () =>
+  info(
+    '样片与模型',
+    '三花猫来自 باسم 的 Calico kitten playing，按 CC BY-SA 4.0 改编。银灰猫来自 Tet 的 Moomin1，CC0。样片经过裁剪、静音和分屏。\n\n本地推理使用 RTMDet-Ins-tiny、OpenCV 猫脸级联与 ONNX Runtime Web。动图编码使用 gifenc。详见随附 NOTICE.txt。',
+  )

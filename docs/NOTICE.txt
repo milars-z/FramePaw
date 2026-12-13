@@ -1,0 +1,32 @@
+FramePaw Web 4
+FramePaw code is distributed under the Apache License 2.0 in LICENSE.
+The following software, media and weights retain their respective terms.
+
+Sample videos and artwork
+Calico kitten playing by باسم
+https://commons.wikimedia.org/wiki/File:Calico_kitten_playing.webm
+CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/
+Moomin1 by Tet
+https://commons.wikimedia.org/wiki/File:Moomin1.webm
+CC0 https://creativecommons.org/publicdomain/zero/1.0/
+solo.mp4 and solo.jpg are resized excerpts of Moomin1 with audio removed.
+duo.mp4 and duo.jpg combine resized, muted excerpts of both sources side by side.
+The composite and calico-derived sticker art are licensed CC BY-SA 4.0. The two
+decorative PNGs reuse earlier FramePaw experiments (procedural and AI-assisted).
+Generated examples based on the composite retain CC BY-SA 4.0 terms.
+No rights in private user videos are implied.
+
+RTMDet-Ins-tiny, OpenMMLab and OpenVINO contributors, Apache-2.0
+https://github.com/open-mmlab/mmdetection/tree/main/configs/rtmdet
+https://huggingface.co/OpenVINO/rtmdet_inst_tiny-fp16-ov/tree/9e258e17e93bda7ff0373d24bc514dbe53582c3f
+Modified by FramePaw: convert the IR feature extractor and heads to ONNX,
+set spatial size to 512, expand FP16 weights, replace graph postprocessing
+with a browser-side implementation. See tools/convert.py and src/infer.js.
+
+Cat cascade by Joseph Howse. The full license and attribution are retained in
+tools/cat.xml (distributed as cat.xml with the JSON representation).
+https://github.com/opencv/opencv/blob/4.x/data/haarcascades/haarcascade_frontalcatface.xml
+ONNX Runtime Web 1.22.0, Microsoft. See ort-license.txt and ort-third-party.txt.
+https://github.com/microsoft/onnxruntime/tree/v1.22.0
+gifenc 1.0.3 by Matt DesLauriers, MIT. See gifenc-license.txt in dist.
+https://github.com/mattdesl/gifenc

@@ -1,1 +1,91 @@
-# FramePaw
+# 帧爪 FramePaw Web 4
+
+在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
+
+[模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
+
+## 使用
+
+- 推荐最新桌面 Chrome 或 Edge。支持浏览器能解码的 MP4、WebM 等，最大 300 MB、0.4–180 秒。建议先用 3–10 秒的片段。视频解码能力取决于浏览器和系统。没有内置转码服务。
+- 打开页面，先试“盯紧小玩具”或“两只一起玩”。彩色蒙版、编号、标签颜色对应同一条轨迹。色条显示该目标的主色。按标签开关宠物，点蒙版里的脸指定特写中心。多人或多宠同框时人的移动不参与取景。
+- 默认白边透明贴纸。可换原色或像素，添加字幕。静止原景和同时选中多只宠物时固定机位。某些手、尾巴、遮挡和同色宠物可能分割不准。若自动取景不理想，可选完整动作或手动点脸。
+- 更多设置支持 0.4–10 秒、自选 5–24 fps、240/360/480 px、往返、灵敏识别、0–100 的颜色及像素简化。浏览器版优先重现真实动作。旧 Q3 的模板招爪、批量比较、绑定角色和本地项目历史不在此版内。
+- 一次生成一个选段。生成后原片和分析结果释放，继续调整需重选视频。刷新、关闭或清空前请下载 GIF。
+
+## 运行与构建
+
+已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。网页默认在 http://127.0.0.1:8767/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
+
+从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
+
+```powershell
+git clone https://github.com/milars-z/FramePaw.git
+Set-Location FramePaw
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm ci --ignore-scripts
+.\.venv\Scripts\python.exe tools/convert.py
+npm run build
+npm start
+```
+
+macOS / Linux 使用 python3 创建环境，把 .venv 的 Python 路径替换为 .venv/bin/python。已激活虚拟环境时可用 npm run model 生成模型。打开 http://127.0.0.1:8767/ 。换端口先在 PowerShell 设置 `$env:PORT = '8877'`。从源码启动用 Ctrl+C 停止。不得直接双击 HTML，Worker、WASM 和模型需通过同源 HTTP 服务读取。
+
+### 大文件、下载与校验
+
+Git 仅包含源码、依赖清单、级联数据和小型授权样片。转换工具只接受下方固定版本的 XML 和 BIN，校验 SHA-256 后再解析。无法自动下载时请创建 .cache 目录手动放入原文件，然后重新执行转换与构建。
+
+| 内容 | 获取方式 | 放置位置 |
+| --- | --- | --- |
+| [RTMDet-Ins-tiny XML](https://huggingface.co/OpenVINO/rtmdet_inst_tiny-fp16-ov/resolve/9e258e17e93bda7ff0373d24bc514dbe53582c3f/rtmdet_inst_tiny.xml) | 转换脚本自动下载，约 0.7 MB | .cache/rtmdet_inst_tiny.xml |
+| [RTMDet-Ins-tiny BIN](https://huggingface.co/OpenVINO/rtmdet_inst_tiny-fp16-ov/resolve/9e258e17e93bda7ff0373d24bc514dbe53582c3f/rtmdet_inst_tiny.bin) | 转换脚本自动下载，约 12 MB | .cache/rtmdet_inst_tiny.bin |
+| [ONNX Runtime Web 1.22.0](https://www.npmjs.com/package/onnxruntime-web/v/1.22.0) 和 [gifenc 1.0.3](https://www.npmjs.com/package/gifenc/v/1.0.3) | npm ci 按 package-lock.json 校验安装，构建只复制选用的运行文件 | node_modules → dist |
+| [OpenCV 猫脸级联](https://github.com/opencv/opencv/blob/4.x/data/haarcascades/haarcascade_frontalcatface.xml) | 已随仓库提供，转换脚本生成 JSON | tools/cat.xml → public/cat.json |
+| [Python 转换依赖](requirements.txt) | pip 安装，仅构建期使用 | .venv |
+
+```text
+b431b449dc937d5df708018a958d7b7c351c26b9fc9e3f56304494648d59bdd5  rtmdet_inst_tiny.xml
+ab16efd29dd8ef0b24bf730c1c926a7fdead0f190abbed721d4d97b73c59904e  rtmdet_inst_tiny.bin
+```
+
+## 项目文件结构
+
+```text
+FramePaw/
+├── src/
+│   ├── index.html、style.css     单页界面、移动布局
+│   ├── app.js                    选段、视频取帧、资源释放
+│   ├── infer.js                  Web Worker、实例分割、弱目标复检
+│   ├── face.js                   正面猫脸级联
+│   ├── tracks.js                 外观特征、匹配、同框互动和切镜头
+│   └── render.js                 蒙版、固定底图、镜头、贴纸和 GIF
+├── public/                       演示视频和贴图，构建后含 pet.onnx 与 cat.json
+├── tools/
+│   ├── convert.py、cat.xml       固定来源、权重转换和猫脸级联
+│   ├── build.mjs                 准备静态页面
+│   └── serve.mjs                 只读本机服务
+├── docs/                         调研、许可、第三方声明
+├── tests/                        单元、浏览器、特写和计数测试
+├── requirements.txt              Python 构建依赖
+├── package.json、package-lock.json
+├── .cache/、.venv/、node_modules/ 仅开发机
+└── dist/                         生成的静态站点，约 37 MB
+```
+
+## 隐私与网页部署
+
+浏览器的 File、Blob、Canvas、Worker 和临时对象 URL 负责处理。应用不使用 localStorage、sessionStorage、IndexedDB、Cache Storage、Service Worker 或用户历史。完成、出错、取消、清空或离开页面时撤销原片 URL、移除解码源、清空选片和蒙版引用并终止 Worker。成功后仅保留 GIF 用于当页预览与下载。清空或离开时释放成品。应用不会删除原文件、主动下载的副本或旧版本历史。内存回收、系统交换区、浏览器临时文件和扩展行为由设备控制，不能保证底层物理擦除。
+
+线上只部署构建生成的 **dist/**，使用可信 HTTPS 静态托管。不要把仓库根目录、旧版服务、测试目录、.cache 或 jobs 发布出去。静态资源访问仍会使主机看到 IP 等请求信息，应关闭或最小化访问日志，避免统计脚本、第三方 CDN、会话回放和外部字体。模型和 WASM 随站点同源加载。生产站点只开放 GET/HEAD，参考 [serve.mjs](tools/serve.mjs) 中的 CSP 和响应头。WASM 使用 application/wasm，MJS 使用 text/javascript，配置 Cross-Origin-Opener-Policy 为 same-origin、Cross-Origin-Embedder-Policy 为 require-corp 可启用多线程，否则退回单线程。静态部署无需 Node 或 Python。线上首次访问仍需下载静态资源。
+
+## 开发验证
+
+```sh
+npm test
+# 另开一个终端，保持 npm start 运行，需本机已安装 Chrome
+npm run e2e
+node tests/focus.mjs
+node tests/bench.mjs
+```
+
+测试脚本使用 Playwright Core 和本机 Chrome，仅把授权样片的测试结果保存至 .cache。正式站点无此行为。详见[对比结果和局限](docs/research.md)。代码按 [Apache 2.0](LICENSE) 发布，权重、样片和第三方代码分别遵守[各自许可](docs/NOTICE.txt)。
