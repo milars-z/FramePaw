@@ -195,34 +195,70 @@ export function moment(f, prev) {
   }
   return m + Number(f.pets.length >= 2) * 0.28 + 0.62 * interaction(f, prev)
 }
+// Choose an action window, not a fixed-length slice from the first detection.
 export function clips(frames, duration) {
   const list = []
-  let curr
-  for (let i = 0; i < frames.length; i++) {
-    const f = frames[i]
-    if (!f.pets.length) continue
-    if (!curr || curr.shot !== f.shot || f.t - curr.last > 0.8 || f.t - curr.first >= 3.5) {
-      curr = { first: f.t, shot: f.shot, peak: f.t, best: -1, multi: false, faces: false }
-      list.push(curr)
+  let shotStart = 0
+  for (let i = 1; i <= frames.length; i++) {
+    if (i < frames.length && frames[i].shot === frames[shotStart].shot) continue
+    const shot = frames.slice(shotStart, i)
+    const lo = shot[0].t, hi = frames[i]?.t ?? duration
+    const visible = shot.filter((f) => f.pets.length)
+    let start = 0
+    for (let j = 1; j <= visible.length; j++) {
+      const a = visible[j - 1], b = visible[j]
+      if (b && b.t - a.t <= 0.8 &&
+          (b.t - a.t <= 0.26 || a.pets.some((p) => b.pets.some((q) => q.track === p.track)))) continue
+      if (a) {
+        let low = Math.max(lo, visible[start].t - 0.25)
+        const high = Math.min(hi, a.t + 0.35)
+        const run = visible.slice(start, j)
+        while (high - low > 8) {
+          // Longer continuous takes still need a cut; prefer a quiet transition, leaving room for the next clip.
+          const candidates = run.filter((f) => f.t >= low + 4.5 && f.t <= Math.min(low + 7.5, high - 1))
+          const cost = (f) => {
+            const index = run.indexOf(f)
+            const activity = motion(f, run[index - 1]) + motion(run[index + 1], f)
+            return activity + 0.08 * Math.abs(f.t - low - 6)
+          }
+          const cut = candidates.sort((a, b) => cost(a) - cost(b))[0]?.t ?? low + 6
+          addWindow(run, low, cut)
+          low = cut
+        }
+        addWindow(run, low, high)
+      }
+      start = j
     }
-    curr.last = f.t
-    const rank = moment(f, frames[i - 1])
-    if (rank > curr.best) {
-      curr.peak = f.t
-      curr.best = rank
-    }
-    curr.multi ||= f.pets.length > 1
-    curr.close ||= interaction(f, frames[i - 1]) > 0.48
-    curr.faces ||= f.pets.some((a) => a.face)
+    shotStart = i
   }
-  for (const c of list) {
-    const same = frames.filter((f) => f.shot === c.shot)
-    c.start = Math.max(same[0].t, c.first - 0.25)
-    c.end = Math.min(duration, same.at(-1).t + 0.25, c.last + 0.44)
-    if (c.end - c.start < 0.39) {
-      c.start = Math.max(0, c.end - 0.4)
-      c.end = Math.min(duration, c.start + 0.4)
+  function addWindow(run, start, end) {
+    // Do not pad a short shot across an actual shot boundary in order to reach the UI minimum.
+    if (end - start < 0.3999) return
+    const picked = run.filter((f) => f.t >= start && f.t < end)
+    if (!picked.length) return
+    let peak = picked[0].t, best = -1, close = false, multi = false, faces = false
+    for (let k = 0; k < picked.length; k++) {
+      const f = picked[k], before = picked[k - 1]
+      const rank = moment(f, before)
+      if (rank > best) { best = rank; peak = f.t }
+      close ||= interaction(f, before) > 0.48
+      multi ||= f.pets.length > 1
+      faces ||= f.pets.some((p) => p.face)
     }
+    list.push({ start, end, peak, best, close, multi, faces })
   }
   return list.sort((a, b) => b.best - a.best)
+}
+function motion(f, prev) {
+  if (!f || !prev) return 1
+  const distances = f.pets.map((a) => {
+    const b = prev.pets.find((p) => p.track === a.track)
+    if (!b) return 1
+    const [x, y] = center(a), [u, v] = center(b)
+    const delta = Math.hypot(x - u, y - v) / Math.max(18, a.w, a.h)
+    let mask = 0
+    for (let k = 0; k < a.mask.length; k++) mask += Math.abs(a.mask[k] - b.mask[k]) / 255
+    return Math.min(1, delta + mask / Math.max(4, a.area, b.area))
+  })
+  return Math.max(0, ...distances)
 }

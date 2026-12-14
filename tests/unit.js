@@ -35,14 +35,40 @@ test('human and a weak tail cannot create a new pet', () => {
   assert.equal(a.pets[0].x, 120)
 })
 test('cut boundaries split tracks and stop interpolation', () => {
-  const a = [frame(0, pet(12)), frame(0.25, pet(16)), frame(0.5, pet(17))]
+  const a = [frame(0, pet(12)), frame(0.25, pet(16)), frame(0.5, pet(17)), frame(0.75, pet(18))]
   a[2].thumb.fill(200)
+  a[3].thumb.fill(200)
   assert.equal(track(a, 0.3), 2)
   assert.equal(preview(a, 0.36).pets[0].dx, undefined)
-  assert.equal(clips(a, 0.75).length, 2)
+  const result = clips(a, 0.95)
+  assert.equal(result.length, 2)
+  assert(result.every((c) => c.end <= 0.5 || c.start >= 0.5))
+  assert.equal(clips(a.slice(0, 3), 0.75).length, 1) // Never pad a 250 ms shot across the cut.
 })
 test('one-to-one association does not clone an identity', () => {
   const b = [pet(101), pet(110)]
   match([{ ...pet(100), track: 9, t: 0 }], b, 0.2)
   assert.equal(b.filter((x) => x.track === 9).length, 1)
+})
+test('a continuous six-second action stays in one candidate', () => {
+  const a = Array.from({ length: 24 }, (_, i) => frame(i / 4, pet(40 + i * 3)))
+  track(a, 0.3)
+  assert.deepEqual(clips(a, 6).map((c) => [c.start, c.end]), [[0, 6]])
+})
+test('a brief same-pet dropout does not split the action; a different pet does', () => {
+  const same = [frame(0, pet(40)), frame(.25, pet(40)), frame(.5), frame(.75, pet(42)), frame(1, pet(42))]
+  track(same, 0.3)
+  assert.equal(clips(same, 1.25).length, 1)
+  const different = [frame(0, pet(40)), frame(.25, pet(40)), frame(.5), frame(.75, pet(360)), frame(1, pet(360))]
+  track(different, 0.3)
+  assert.equal(clips(different, 1.25).length, 2)
+})
+test('long takes have bounded windows and seek a quieter seam', () => {
+  const a = Array.from({ length: 48 }, (_, i) => frame(i / 4, pet(i >= 25 && i <= 28 ? 80 : 55 + (i % 2) * 50)))
+  track(a, 0.3)
+  const result = clips(a, 12).sort((a, b) => a.start - b.start)
+  assert.equal(result.length, 2)
+  assert.equal(result[0].end, result[1].start)
+  assert(result.every((c) => c.end - c.start <= 8))
+  assert(result[0].end >= 6.5 && result[0].end <= 6.75)
 })

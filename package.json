@@ -3,7 +3,7 @@
   "version": "4.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests/unit.js",
+    "test": "node --test tests/unit.js tests/continuity.js",
     "model": "python tools/convert.py",
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",

@@ -1,4 +1,5 @@
 import { track, clips, nearest, color, match, preview } from './tracks.js'
+import { recoverShortGaps } from './continuity.js'
 import { overlay, camera, capture, background, paint, encode } from './render.js'
 const $ = (id) => document.getElementById(id),
   video = $('video'),
@@ -190,7 +191,13 @@ function analyse() {
   }
   const cuts = clips(frames, video.duration)
   $('clips').replaceChildren()
-  if (!cuts.length) cuts.push({ start: 0, end: Math.min(video.duration, 3), peak: 0 })
+  if (!cuts.length) {
+    $('from').value = '0'
+    $('to').value = '0'
+    targets()
+    text('hint', '没有找到足够长的连续动作。可在更多设置中手动选择片段。')
+    return
+  }
   cuts.forEach((c, i) => {
     const b = document.createElement('button')
     b.textContent =
@@ -383,7 +390,7 @@ function exportFrame(raw, guide, last) {
         w: (b.face.w * a.w) / b.w,
       }
   }
-  return { ...raw, selected, shot: guide.shot }
+  return { ...raw, detected: pets, selected, shot: guide.shot }
 }
 $('make').onclick = async () => {
   pause()
@@ -419,6 +426,7 @@ $('make').onclick = async () => {
       progress((0.72 * (i + 1)) / count, '精细抠图　' + (i + 1) + ' / ' + count)
     }
     const plate = samples.length ? background(samples, work[0].frame) : null
+    const recovered = recoverShortGaps(work)
     let gaps = 0
     for (const f of work) if (!f.selected.length) gaps++
     if (gaps > count * 0.45) throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
@@ -426,13 +434,6 @@ $('make').onclick = async () => {
     const pixels = []
     for (let i = 0; i < count; i++) {
       const f = work[i]
-      if (!f.selected.length) {
-        const prev = work[i - 1],
-          next = work[i + 1]
-        if (prev?.selected.length && next?.selected.length && prev.shot === next.shot) {
-          f.selected = prev.selected.filter((a) => next.selected.some((b) => b.track === a.track))
-        }
-      }
       await seek(f.t, n)
       check(n)
       pixels.push(paint(video, f, cams[i], plate, opt))
@@ -458,7 +459,9 @@ $('make').onclick = async () => {
           ? ' · 画面无变化，建议换一段动作。'
           : gaps
             ? ' · 有 ' + gaps + ' 帧未检出所选宠物，请检查效果。'
-            : ''),
+            : recovered
+              ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
+              : ''),
     )
     screen('result')
   } catch (e) {
