@@ -1,5 +1,11 @@
 import { GIFEncoder, quantize, applyPalette } from './gifenc.js'
 import { color, center } from './tracks.js'
+import { petMatte } from './matte.js'
+const petMattes = new WeakMap()
+function refined(d) {
+  if (!petMattes.has(d)) petMattes.set(d, petMatte(d))
+  return petMattes.get(d)
+}
 export function canvas(w, h = w) {
   const c = document.createElement('canvas')
   c.width = w
@@ -10,12 +16,15 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 function matte(d) {
   const small = canvas(64),
     p = small.createImageData(64, 64)
-  for (let i = 0; i < 4096; i++) p.data[4 * i + 3] = d.mask[i]
+  const alpha = d.kind ? refined(d).alpha : d.mask
+  for (let i = 0; i < 4096; i++) p.data[4 * i + 3] = alpha[i]
   small.putImageData(p, 0, 0)
   const mask = canvas(512)
-  mask.beginPath()
-  mask.rect(d.x - 4, d.y - 4, d.w + 8, d.h + 8)
-  mask.clip()
+  if (!d.kind) {
+    mask.beginPath()
+    mask.rect(d.x - 4, d.y - 4, d.w + 8, d.h + 8)
+    mask.clip()
+  }
   mask.drawImage(small.canvas, 0, 0, 512, 512)
   const a = mask.getImageData(0, 0, 512, 512)
   for (let i = 3; i < a.data.length; i += 4) a.data[i] = clamp((a.data[i] - 85) * 3.25, 0, 255)
@@ -125,7 +134,7 @@ export function camera(frames, view, point) {
   if (
     !single ||
     view === 'group' ||
-    (view === 'auto' && (!faces.length || faces.length < all.length * 0.35) && !point)
+    (view === 'auto' && !point)
   )
     return frames.map(() => group)
   const reference = faces[0]
