@@ -85,8 +85,9 @@ function localOccluder(f,d,ref,person) {
   const inside=x>=a.x-25&&x<=a.x+a.w+65&&y>=a.y-40&&y<=a.y+a.h*.72
   if(!inside)continue
   const same=colorDiff(f.rgb,p,ref.f.rgb,p)<10
-  const personBacked=person[p]&&(!a.mask[p]||!same||d.mask[p]<145)
-  const sideSkin=skin(f.rgb,p) && (person[p]||!same || ref.f===f) && !(d.mask[p]>=161&&same)
+  const handColor=skin(f.rgb,p)
+  const personBacked=person[p]&&handColor&&(!a.mask[p]||!same||d.mask[p]<145)
+  const sideSkin=handColor && (person[p]||!same || ref.f===f) && !(d.mask[p]>=161&&same)
   if(!personBacked&&!sideSkin)continue
   possible[p]=1
   const outside=x<a.x-4||x>a.x+a.w+5||y<a.y-6
