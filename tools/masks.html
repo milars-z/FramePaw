@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>帧爪 · 轮廓稳定性对照</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #faf7ef;
+      color: #292f30;
+      font:
+        15px/1.6 system-ui,
+        'Microsoft YaHei',
+        sans-serif;
+      max-width: 1250px;
+      margin: auto;
+      padding: 30px 3vw;
+    }
+    h1,
+    h2,
+    p {
+      margin: 6px 0;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 36px);
+    }
+    h2 {
+      font-size: 21px;
+    }
+    p,
+    small {
+      color: #596265;
+    }
+    a {
+      color: #934219;
+    }
+    header {
+      color: #a23d1c;
+      font-weight: 750;
+      letter-spacing: 1px;
+    }
+    article {
+      background: white;
+      border: 1px solid #e6dfcf;
+      padding: 20px;
+      border-radius: 24px;
+      margin: 20px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    figure {
+      margin: 0;
+      min-width: 0;
+      text-align: center;
+    }
+    figure div {
+      border-radius: 14px;
+      overflow: hidden;
+      background: repeating-conic-gradient(#e9e6e0 0 25%, #f7f6f3 0 50%) 0 0 / 22px 22px;
+    }
+    img,
+    figure i {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+    }
+    figure i {
+      background-repeat: no-repeat;
+      background-size: auto 100%;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 13px 0;
+    }
+    .line input {
+      flex: 1;
+      min-width: 80px;
+      accent-color: #dd6034;
+    }
+    button {
+      cursor: pointer;
+      background: #fff4e4;
+      color: #8b3912;
+      border: 1px solid #f1d9ba;
+      padding: 6px 11px;
+      border-radius: 10px;
+      font: inherit;
+    }
+    button:hover,
+    button.on {
+      background: #ab451d;
+      color: white;
+    }
+    video {
+      width: min(100%, 580px);
+      display: block;
+      background: #272826;
+      border-radius: 12px;
+      margin: 12px 0;
+    }
+    figure b {
+      display: block;
+      margin: 6px 0;
+    }
+    strong {
+      color: #007364;
+    }
+    summary {
+      cursor: pointer;
+      color: #7a401c;
+    }
+    .face {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 280px));
+      gap: 12px;
+      margin: 12px 0;
+    }
+    @media (max-width: 750px) {
+      .grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      body {
+        font-size: 13px;
+      }
+      article {
+        padding: 12px;
+      }
+      button {
+        padding: 5px 8px;
+      }
+      .line input {
+        order: 4;
+        flex-basis: 100%;
+      }
+    }
+  </style>
+  <header>FRAMEPAW ／ 5.2</header>
+  <h1>同一个动作，四种轮廓</h1>
+  <p>
+    四列使用相同选段、360 px 和 12
+    fps。拖动滑块同步逐帧查看，或点击“最大跳变”定位旧版问题。点击动图可打开原尺寸。
+  </p>
+  <p>
+    下方百分比是相邻帧不透明面积变化的最大绝对值，以前一帧为基准。面积不会反映所有边缘抖动，也无法判断抠图是否准确。统计不含循环接缝。
+  </p>
+  <main></main>
+  <small
+    >均为上一轮 Wikimedia Commons
+    授权素材。裁短、静音、转码后做成透明贴纸，衍生文件沿用各自原片许可。模型计时只含跟踪阶段，不含加载权重、网页分析与
+    GIF 编码。更多数据见 results.json。</small
+  >
+  <script>
+    const rows = 'MASK_DATA'
+    const names = { old: '5.1 旧版', web: '5.2 浏览器', sam: 'SAM 2.1 Tiny', cutie: 'Cutie' }
+    for (const r of rows) {
+      const el = document.createElement('article')
+      const dir = r.n + '/'
+      const count = r.old.n
+      const license =
+        'https://creativecommons.org/' +
+        (r.license.startsWith('zero') ? 'publicdomain/' : 'licenses/') +
+        r.license +
+        '/'
+      const cards = Object.entries(names)
+        .map(([key, name]) => {
+          const info = r[key]
+          return (
+            '<figure><div><a href="' +
+            dir +
+            key +
+            '.gif"><img src="' +
+            dir +
+            key +
+            '.gif" alt="' +
+            name +
+            '"><i hidden style="background-image:url(' +
+            dir +
+            key +
+            '.png)"></i></a></div><b>' +
+            name +
+            '</b><strong>' +
+            info.jump.toFixed(1) +
+            '%</strong> · 超过 20% 共 ' +
+            info.bad +
+            ' 次</figure>'
+          )
+        })
+        .join('')
+      el.innerHTML =
+        '<h2>' +
+        r.title +
+        '</h2><p>' +
+        r.start.toFixed(2) +
+        '–' +
+        r.end.toFixed(2) +
+        ' 秒　·　' +
+        count +
+        ' 帧　' +
+        r.note +
+        '</p><div class="line"><button class="on">播放 GIF</button><button>最大跳变</button><input type="range" min="1" max="' +
+        count +
+        '" value="1" aria-label="同步查看帧"><b>循环中</b></div><div class="grid">' +
+        cards +
+        '</div><p>跟踪耗时　SAM 2.1 ' +
+        r.sam.time +
+        ' 秒　·　Cutie ' +
+        r.cutie.time +
+        ' 秒</p><details><summary>查看原片与授权</summary><video controls playsinline muted preload="metadata" src="' +
+        dir +
+        'video.mp4"></video><button>播放选段</button>　<a href="https://commons.wikimedia.org/wiki/File:' +
+        encodeURIComponent(r.source) +
+        '">' +
+        r.author +
+        '</a> · <a href="' +
+        license +
+        '">CC ' +
+        r.license.toUpperCase() +
+        '</a></details>'
+      if (r.n === 5)
+        el.innerHTML +=
+          '<h2>眼神特写</h2><div class="face"><figure><div><img src="5/web.gif" alt="自动取景"></div>完整动作</figure><figure><div><img src="5/face.gif" alt="稳定特写"></div>稳定特写 · 峰值多停 0.12 秒</figure></div>'
+      document.querySelector('main').append(el)
+      const [repeat, jump, play] = el.querySelectorAll('button'),
+        slider = el.querySelector('input')
+      const video = el.querySelector('video')
+      const toggle = (playing) => {
+        repeat.classList.toggle('on', playing)
+        el.querySelectorAll('.grid img').forEach((i) => (i.hidden = !playing))
+        el.querySelectorAll('i').forEach((i) => {
+          i.hidden = playing
+          i.style.backgroundPosition = (100 * (slider.value - 1)) / (count - 1) + '% 0'
+        })
+        el.querySelector('.line b').textContent = playing ? '循环中' : slider.value + ' / ' + count
+      }
+      repeat.onclick = () => toggle(true)
+      slider.oninput = () => toggle(false)
+      jump.onclick = () => {
+        slider.value = r.old.peak
+        toggle(false)
+      }
+      let stop = false
+      play.onclick = () => {
+        video.currentTime = r.start
+        stop = true
+        video.play()
+      }
+      video.ontimeupdate = () => {
+        if (stop && video.currentTime >= r.end) {
+          video.pause()
+          stop = false
+        }
+      }
+    }
+  </script>
+</html>

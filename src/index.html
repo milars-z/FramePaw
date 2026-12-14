@@ -124,7 +124,7 @@
               >镜头<select id="view">
                 <option value="auto">自动取景 · 保留全身</option>
                 <option value="group">完整动作 · 固定镜头</option>
-                <option value="face">神态特写</option>
+                <option value="face">神态特写 · 稳定脸部</option>
               </select></label
             >
             <input
@@ -171,6 +171,7 @@
                 ></label
               >
               <label><input type="checkbox" id="bounce" /> 往返循环</label>
+              <label title="仅推荐片段可用，不增加画面帧数"><input type="checkbox" id="hold" disabled /> 峰值停顿 0.12 秒</label>
               <label><input type="checkbox" id="sensitive" /> 灵敏识别</label>
               <p class="help">
                 每段 0.4–10 秒。Q 值只简化颜色和像素，不改变体型。多宠同框和静止原景使用固定镜头。

@@ -14,10 +14,10 @@ export function canvas(w, h = w) {
   return c.getContext('2d', { willReadFrequently: true })
 }
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
-function matte(d) {
+function matte(d, stable) {
   const small = canvas(64),
     p = small.createImageData(64, 64)
-  const alpha = d.kind ? refined(d).alpha : d.mask
+  const alpha = stable || (d.kind ? refined(d).alpha : d.mask)
   for (let i = 0; i < 4096; i++) p.data[4 * i + 3] = alpha[i]
   small.putImageData(p, 0, 0)
   const mask = canvas(512)
@@ -138,6 +138,21 @@ export function camera(frames, view, point) {
   const faces = all.filter((d) => d.face)
   const single = new Set(all.map((d) => d.track)).size === 1
   if (!single || view === 'group' || (view === 'auto' && !point)) return frames.map(() => group)
+  // One fixed crop for a steady face. Outlying eye detections no longer pump the zoom.
+  if (!point && faces.length >= Math.max(3, frames.length * 0.55)) {
+    const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]
+    const x = median(faces.map((a) => a.face.x)),
+      y = median(faces.map((a) => a.face.y))
+    const span = median(faces.map((a) => a.face.w))
+    const good = faces.filter(
+      (a) =>
+        Math.hypot(a.face.x - x, a.face.y - y) < 0.45 * span && Math.abs(a.face.w - span) < 0.4 * span,
+    )
+    if (good.length >= faces.length * 0.8) {
+      const size = Math.min(group.size, Math.max(88, 1.48 * span))
+      return frames.map(() => ({ x, y: y - 0.09 * span, size }))
+    }
+  }
   const reference = faces[0]
   const rel = reference
     ? [(reference.face.x - reference.x) / reference.w, (reference.face.y - reference.y) / reference.h]
@@ -164,6 +179,41 @@ export function camera(frames, view, point) {
     return (last = target)
   })
 }
+// Bounded local sharpening in face coordinates. Do not modify the silhouette
+// or mix textures from other frames; keep eyes, whiskers and markings recognizable.
+function enhanceFaces(ctx, pets, cam) {
+  const s = ctx.canvas.width
+  if (!pets.some((a) => a.face)) return
+  const original = ctx.getImageData(0, 0, s, s),
+    data = original.data
+  const pixels = new Uint8ClampedArray(data)
+  const scale = s / cam.size
+  for (const d of pets) {
+    if (!d.face) continue
+    const x = (d.face.x - cam.x) * scale + s / 2,
+      y = (d.face.y - cam.y) * scale + s / 2
+    const radius = Math.max(12, d.face.w * 0.84 * scale)
+    for (let j = Math.max(2, Math.floor(y - radius)); j <= Math.min(s - 3, y + radius); j++)
+      for (let i = Math.max(2, Math.floor(x - radius)); i <= Math.min(s - 3, x + radius); i++) {
+        const weight = 1 - ((i - x) ** 2 + (j - y) ** 2) / (radius * radius)
+        if (weight <= 0) continue
+        const p = (j * s + i) * 4
+        if (
+          pixels[p + 3] < 245 ||
+          pixels[p + 11] < 245 ||
+          pixels[p - 5] < 245 ||
+          pixels[p + 8 * s + 3] < 245 ||
+          pixels[p - 8 * s + 3] < 245
+        )
+          continue
+        for (let c = p; c < p + 3; c++) {
+          const avg = (pixels[c - 8] + pixels[c + 8] + pixels[c - 8 * s] + pixels[c + 8 * s]) / 4
+          data[c] = pixels[c] + weight * clamp((pixels[c] - avg) * 0.52, -16, 16)
+        }
+      }
+  }
+  ctx.putImageData(original, 0, 0)
+}
 function stylize(ctx, opt) {
   const s = ctx.canvas.width,
     step = opt.style === 'pixel' ? Math.round(128 - opt.q * 0.58) : s
@@ -182,6 +232,10 @@ function stylize(ctx, opt) {
   result.imageSmoothingEnabled = false
   result.drawImage(out.canvas, 0, 0, s, s)
   if (opt.style === 'sticker') {
+    // Keep translucent boundary pixels from adding up to solid white outside the subject.
+    const edge = out.getImageData(0, 0, step, step)
+    for (let i = 3; i < edge.data.length; i += 4) edge.data[i] = edge.data[i] >= 128 ? 255 : 0
+    out.putImageData(edge, 0, 0)
     result.globalCompositeOperation = 'destination-over'
     result.shadowColor = 'white'
     result.shadowBlur = 0
@@ -231,10 +285,13 @@ export function paint(video, f, cam, plate, opt, repair) {
     dest.drawImage(sceneWindow(video, f.frame, cam, opt).canvas, 0, 0)
     return finish(dest, opt)
   }
-  for (const d of f.selected) fg.drawImage(matte(d).canvas, 0, 0)
+  if (f.externalMatte) fg.drawImage(f.externalMatte, 0, 0)
+  else if (f.stableMask) fg.drawImage(matte({ kind: 1 }, f.stableMask).canvas, 0, 0)
+  else for (const d of f.selected) fg.drawImage(matte(d).canvas, 0, 0)
   fg.globalCompositeOperation = 'destination-out'
   for (const d of f.objects)
-    if (!d.kind && d.score > 0.38 && !competingMask(d, f.selected)) fg.drawImage(matte(d).canvas, 0, 0)
+    if (!d.kind && d.score > 0.38 && !competingMask(d, f.selected) && !f.duplicatePeople?.has(d))
+      fg.drawImage(matte(d).canvas, 0, 0)
   if (f.interactionMask) {
     const map = canvas(64),
       image = map.createImageData(64, 64)
@@ -258,6 +315,7 @@ export function paint(video, f, cam, plate, opt, repair) {
     fg.drawImage(patch.canvas, 0, 0)
   }
   dest.drawImage(fg.canvas, left, top, size, size, 0, 0, s, s)
+  if (opt.style !== 'pixel') enhanceFaces(dest, f.selected, cam)
   const layer = stylize(dest, opt)
   dest.clearRect(0, 0, s, s)
   if (opt.bg !== 'clear') {
@@ -311,7 +369,9 @@ export function encode(frames, opt) {
       transparentIndex: 0,
       dispose: 2,
       repeat: 0,
-      delay: 10 * (Math.round(((i + 1) * 100) / opt.fps) - Math.round((i * 100) / opt.fps)),
+      delay:
+        (i === opt.hold ? 120 : 0) +
+        10 * (Math.round(((i + 1) * 100) / opt.fps) - Math.round((i * 100) / opt.fps)),
     })
   gif.finish()
   return { blob: new Blob([gif.bytes()], { type: 'image/gif' }), count: seq.length, same }

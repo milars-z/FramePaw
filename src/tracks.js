@@ -147,21 +147,39 @@ export function track(frames, threshold) {
 export function nearest(frames, t) {
   return frames.reduce((a, b) => (Math.abs(t - a.t) <= Math.abs(t - b.t) ? a : b))
 }
-export function preview(frames, t) {
-  const base = nearest(frames, t),
-    next = frames[frames.indexOf(base) + (base.t < t ? 1 : -1)]
-  if (!next || next.shot !== base.shot) return base
-  const fraction = (t - base.t) / (next.t - base.t)
-  return {
-    ...base,
-    pets: base.pets.map((d) => {
-      const pair = next.pets.find((a) => a.track === d.track)
-      if (!pair) return d
-      const [x, y] = center(d),
-        [u, v] = center(pair)
-      return { ...d, dx: (u - x) * fraction, dy: (v - y) * fraction }
-    }),
+// Preview at the analysis cadence. Only reject a transient expansion when the
+// same pet has a consistent footprint before and after it. Keep detector data intact.
+function previewPets(frames,index){
+  const base=frames[index]
+  const ref=(d,step)=>{
+    for(let j=1;j<=2;j++){
+      const f=frames[index+step*j]
+      if(!f||f.shot!==base.shot||Math.abs(f.t-base.t)>.51)return
+      const v=f.pets.find(a=>a.track===d.track)
+      if(v && v.area<d.area*.62) return v
+    }
   }
+  return base.pets.map(d=>{
+    const a=ref(d,-1),b=ref(d,1)
+    if(!a||!b||overlap(a,b)<.52||Math.min(a.area,b.area)<.73*Math.max(a.area,b.area))return d
+    const kept=Uint8Array.from(d.mask,(v,k)=>Math.min(v,Math.max(a.mask[k],b.mask[k])))
+    if(kept.reduce((n,v)=>n+Number(v>=128),0)<a.area*.7)return d
+    return {...d,mask:kept,x:(a.x+b.x)/2,y:(a.y+b.y)/2,w:(a.w+b.w)/2,h:(a.h+b.h)/2}
+  })
+}
+export function preview(frames,t){
+  const base=nearest(frames,t), i=frames.indexOf(base)
+  const pets=previewPets(frames,i)
+  const j=i+(base.t<t?1:-1), next=frames[j]
+  if(!next||next.shot!==base.shot)return {...base,pets}
+  const fraction=(t-base.t)/(next.t-base.t)
+  const others=previewPets(frames,j)
+  return {...base,pets:pets.map(d=>{
+    const pair=others.find(a=>a.track===d.track)
+    if(!pair||Math.min(pair.area,d.area)<.48*Math.max(pair.area,d.area))return d
+    const [x,y]=center(d), [u,v]=center(pair)
+    return {...d,dx:(u-x)*fraction,dy:(v-y)*fraction}
+  })}
 }
 export function interaction(f, prev) {
   let best = 0

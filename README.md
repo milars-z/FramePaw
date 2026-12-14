@@ -1,12 +1,14 @@
-# 帧爪 FramePaw Web 5.1
+# 帧爪 FramePaw Web 5.2
 
 在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
 
-[选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
+[5.2 稳定蒙版、SAM 2.1 和 Cutie 实测及安装](docs/temporal.md) · [选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
 
 ## 使用
 
-- 5.1 展示最多三张候选缩略图。如果片中有多类足够强的候选，可以切换综合、神态、互动或动作优先。只对当前视频生效。导出时优先保留峰值采样。
+- 「仅宠物」默认逐帧稳定轮廓，抑制突然吞入背景或丢失一部分身体。单宠可选「神态特写」，推荐片段还能在更多设置中让峰值多停 0.12 秒。
+- 日常网页无需 PyTorch。精细模式为单独的本机命令行，支持 Cutie 或 SAM 2.1 Tiny，选段经本机进程管道传给 Python。额外依赖、下载和对照在 [5.2 实验记录](docs/temporal.md)。
+- 展示最多三张候选缩略图。如果片中有多类足够强的候选，可以切换综合、神态、互动或动作优先。只对当前视频生效。导出时优先保留峰值采样。
 - 识别到缺帧、轮廓突变或远距离互动时，会提醒检查透明抠图。小窗模式需要主动选择。检测到人时请留意隐私，模型不能保证识别和排除所有人物。
 
 - 导入后默认选中推荐得分最高的片段。最多显示三个首选，标注峰值和推荐原因。可以展开完整动作，保留原有连续片段。勾选「面部定位」检查双眼、耳朵和嘴部的估计位置。彩色标记只在编辑时显示。
@@ -24,7 +26,7 @@
 
 ## 运行与构建
 
-已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。5.1 便携版网页在 http://127.0.0.1:8769/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
+已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。5.2 便携版网页在 http://127.0.0.1:8771/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
 
 从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
 
@@ -78,6 +80,7 @@ FramePaw/
 │   ├── app.js                    选段、视频取帧、资源释放
 │   ├── infer.js                  Web Worker、实例分割、弱目标复检
 │   ├── landmarks.js、signals.js  关键点与眼耳口局部变化
+│   ├── temporal.js、engine.js     运动对齐、面积控制和精细模式入口
 │   ├── highlights.js             双宠互动、动作推荐
 │   ├── foreground.js、matte.js   人物重叠处理和蒙版边缘
 │   ├── continuity.js、occlusion.js、interaction.js、apng.js
@@ -86,6 +89,8 @@ FramePaw/
 │   └── render.js                 蒙版、固定底图、镜头、贴纸和 GIF
 ├── public/                       演示视频和贴图，构建后含 pet.onnx 与 cat.json
 ├── tools/
+│   ├── hq.mjs、engine.js、local_vos.py、vos_bench.py  本机跟踪和实验
+│   ├── masks.py、masks.html       四种蒙版逐帧对比
 │   ├── preference.py、preference.html  离线对照与选择导出
 │   ├── landmarks.py、comparison.py  面部模型、开发者对照页
 │   ├── convert.py、cat.xml       固定来源、权重转换和猫脸级联
@@ -93,6 +98,7 @@ FramePaw/
 │   └── serve.mjs                 只读本机服务
 ├── docs/                         调研、许可、第三方声明
 ├── tests/                        单元、浏览器、特写和计数测试
+├── requirements-vos.txt          可选的本机视频分割依赖
 ├── requirements.txt              Python 构建依赖
 ├── package.json、package-lock.json
 ├── .cache/、.venv/、node_modules/ 仅开发机

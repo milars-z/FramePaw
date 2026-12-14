@@ -1,3 +1,5 @@
+import { trackLocal } from './engine.js'
+import { stabilize, holdIndex } from './temporal.js'
 import { maskRisk } from './foreground.js'
 import { sceneInteraction } from './interaction.js'
 import { encodeAPNG } from './apng.js'
@@ -54,6 +56,7 @@ function release() {
   text('warning', '')
   $('priority').value = 'auto'
   $('priority').hidden = true
+  $('hold').disabled = true
   for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
   $('seek').value = 0
 }
@@ -67,6 +70,7 @@ function clear() {
   $('occlusion').disabled = false
   $('bg').value = 'clear'
   $('sensitive').checked = false
+  $('hold').checked = false
   if (output) URL.revokeObjectURL(output)
   output = null
   delete $('save').dataset.begin
@@ -278,6 +282,7 @@ function recommend() {
         'reason',
         (i === 0 ? '首选' : '选段') + ' · ' + c.peak.toFixed(2) + ' 秒　' + explain.join('、'),
       )
+      $('hold').disabled = !c.kind
       video.currentTime = c.peak
       targets()
     }
@@ -462,6 +467,7 @@ $('points').onchange = draw
 for (const k of ['from', 'to'])
   $(k).onchange = () => {
     pause()
+    $('hold').disabled = true
     text('reason', '自选片段')
     for (const b of $('clips').querySelectorAll('button')) b.classList.remove('on')
     video.currentTime = from()
@@ -554,12 +560,24 @@ $('make').onclick = async () => {
       else await seek(t, n)
       check(n)
       const f = exportFrame(raw, guide, work.at(-1))
-      if (opt.mode === 'interaction' || (opt.occlusion !== 'keep' && f.selected.length === 1))
-        f.rgb = captureOcclusionGrid(video, f.frame)
+      if (opt.mode !== 'framed') f.rgb = captureOcclusionGrid(video, f.frame)
+      if (trackLocal) f.still = capture(video, f.frame).canvas.toDataURL().split(',')[1]
       work.push(f)
       if (opt.bg === 'still' && i % Math.ceil(count / 9) === 0)
         samples.push({ img: capture(video, f.frame), objects: f.objects })
       progress((0.72 * (i + 1)) / count, '精细抠图　' + (i + 1) + ' / ' + count)
+    }
+    let adjusted = 0
+    if (opt.mode === 'pet') {
+      progress(0.72, '对齐相邻帧，检查轮廓突变…')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      check(n)
+      adjusted = stabilize(work)
+      if (trackLocal) {
+        await trackLocal(work)
+        check(n)
+        adjusted = 0
+      }
     }
     const plate = samples.length ? background(samples, work[0].frame) : null
     const recovered = recoverShortGaps(work)
@@ -595,6 +613,7 @@ $('make').onclick = async () => {
     if (gaps > kept.length * 0.45)
       throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
     const cams = camera(kept, plate || opt.mode === 'framed' ? 'group' : $('view').value, pin)
+    if ($('hold').checked && pick?.dataset.kind) opt.hold = holdIndex(kept, Number(pick.dataset.peak))
     const pixels = []
     for (let i = 0; i < kept.length; i++) {
       const f = kept[i],
@@ -649,6 +668,8 @@ $('make').onclick = async () => {
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
               : '') +
         occlusionNote +
+        (adjusted ? ' · 已调整 ' + adjusted + ' 帧突变轮廓。' : '') +
+        (opt.hold >= 0 ? ' · 峰值延长 0.12 秒。' : '') +
         (interaction
           ? ' · 场景交互保留 ' +
             interaction.interactions +

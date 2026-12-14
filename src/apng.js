@@ -34,7 +34,7 @@ export async function encodeAPNG(frames,opt,check,progress){
   const compressed=new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
   check?.()
   parts.push(...chunk('fcTL',data(26,v=>{
-   v.setUint32(0,sequence++);v.setUint32(4,s);v.setUint32(8,s);v.setUint16(20,1);v.setUint16(22,opt.fps)
+   v.setUint32(0,sequence++);v.setUint32(4,s);v.setUint32(8,s);v.setUint16(20,25+(i===opt.hold?3*opt.fps:0));v.setUint16(22,25*opt.fps)
   })))
   if(!i)parts.push(...chunk('IDAT',compressed))
   else parts.push(...chunk('fdAT',data(4+compressed.length,(v,a)=>{v.setUint32(0,sequence++);a.set(compressed,4)})))
