@@ -1,3 +1,5 @@
+import { sceneInteraction } from './interaction.js'
+import { encodeAPNG } from './apng.js'
 import { track, clips, nearest, color, match, preview } from './tracks.js'
 import { recoverShortGaps } from './continuity.js'
 import { scanOcclusion, chooseOcclusionPlan } from './occlusion.js'
@@ -53,6 +55,9 @@ function clear() {
   document.querySelector('details').open = false
   $('view').value = 'auto'
   $('occlusion').value = 'avoid'
+  $('mode').value = 'pet'
+  $('format').value = 'auto'
+  $('occlusion').disabled = false
   $('bg').value = 'clear'
   $('sensitive').checked = false
   if (output) URL.revokeObjectURL(output)
@@ -353,6 +358,10 @@ for (const k of ['from', 'to'])
     video.currentTime = from()
     targets()
   }
+$('mode').onchange = () => {
+  $('occlusion').disabled = $('mode').value === 'interaction'
+  update()
+}
 $('view').onchange = () => {
   pin = null
   update()
@@ -405,8 +414,12 @@ $('make').onclick = async () => {
       size: +$('size').value,
       q: +$('q').value,
       bounce: $('bounce').checked,
-      occlusion: $('occlusion').value,
+      mode: $('mode').value,
+      format: $('format').value,
+      occlusion: $('mode').value === 'interaction' ? 'keep' : $('occlusion').value,
     }
+  const apng = opt.format === 'apng' || (opt.format === 'auto' && opt.mode === 'interaction')
+  if (apng) { opt.fps = Math.min(opt.fps,15); opt.size = Math.min(opt.size,360) }
   const start = from(),
     count = Math.max(2, Math.round((to() - start) * opt.fps)),
     samples = [],
@@ -423,7 +436,8 @@ $('make').onclick = async () => {
       else await seek(t, n)
       check(n)
       const f = exportFrame(raw, guide, work.at(-1))
-      if (opt.occlusion !== 'keep' && f.selected.length === 1) f.rgb = captureOcclusionGrid(video, f.frame)
+      if (opt.mode === 'interaction' || opt.occlusion !== 'keep' && f.selected.length === 1)
+        f.rgb = captureOcclusionGrid(video, f.frame)
       work.push(f)
       if (opt.bg === 'still' && i % Math.ceil(count / 9) === 0)
         samples.push({ img: capture(video, f.frame), objects: f.objects })
@@ -431,6 +445,7 @@ $('make').onclick = async () => {
     }
     const plate = samples.length ? background(samples, work[0].frame) : null
     const recovered = recoverShortGaps(work)
+    const interaction = opt.mode === 'interaction' ? sceneInteraction(work,ids) : null
     const hits = opt.occlusion === 'keep' ? [] : scanOcclusion(work)
     const plan = chooseOcclusionPlan(work, hits, opt.occlusion)
     const kept = plan.frames
@@ -456,14 +471,20 @@ $('make').onclick = async () => {
       pixels.push(paint(video, f, cams[i], plate, opt, patch))
       progress(0.72 + (0.26 * (i + 1)) / kept.length, '绘制贴纸　' + (i + 1) + ' / ' + kept.length)
     }
-    text('action', '生成循环 GIF')
+    text('action', apng ? '生成透明动态 PNG' : '生成循环 GIF')
     await new Promise((r) => setTimeout(r, 30))
     check(n)
-    const result = encode(pixels, opt)
+    const result = apng && typeof CompressionStream === 'function'
+      ? await encodeAPNG(pixels,opt,()=>check(n),(i,total)=>progress(.98+.02*i/total,'编码 '+i+' / '+total))
+      : encode(pixels, opt)
+    const usePNG = result.blob.type === 'image/png'
+    check(n)
     release()
     output = URL.createObjectURL(result.blob)
     $('gif').src = output
     $('save').href = output
+    $('save').download = usePNG ? 'framepaw.png' : 'framepaw.gif'
+    text('save',usePNG ? '下载动态 PNG' : '下载 GIF')
     text(
       'summary',
       result.count +
@@ -478,7 +499,10 @@ $('make').onclick = async () => {
             ? ' · 有 ' + gaps + ' 帧未检出所选宠物，请检查效果。'
             : recovered
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
-              : '') + occlusionNote,
+              : '') + occlusionNote + (interaction
+                ? ' · 场景交互保留 ' + interaction.interactions + ' 帧遮挡物' +
+                  (interaction.recovered ? '，续接宠物 ' + interaction.recovered + ' 帧。' : '。')
+                : '') + (apng && !usePNG ? ' · 此浏览器已改为 GIF。' : ''),
     )
     screen('result')
   } catch (e) {

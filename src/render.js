@@ -207,6 +207,13 @@ export function paint(video, f, cam, plate, opt, repair) {
   for (const d of f.selected) fg.drawImage(matte(d).canvas, 0, 0)
   fg.globalCompositeOperation = 'destination-out'
   for (const d of f.objects) if (!d.kind && d.score > 0.38) fg.drawImage(matte(d).canvas, 0, 0)
+  if(f.interactionMask) {
+    const map=canvas(64), image=map.createImageData(64,64)
+    for(let p=0;p<4096;p++)image.data[p*4+3]=f.interactionMask[p]
+    map.putImageData(image,0,0)
+    fg.globalCompositeOperation='source-over'
+    fg.drawImage(map.canvas,0,0,512,512)
+  }
   fg.globalCompositeOperation = 'source-in'
   fg.drawImage(capture(video, f.frame).canvas, 0, 0)
   if (repair) {

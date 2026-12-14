@@ -92,6 +92,9 @@
               <h3>贴纸效果</h3>
               <span id="duration"></span>
             </div>
+            <label class="field">保留内容
+              <select id="mode"><option value="pet">仅宠物</option><option value="interaction">场景交互 · 保留接触遮挡物</option></select>
+            </label>
             <div class="options" id="styles">
               <button data-style="sticker" class="on">白边贴纸</button
               ><button data-style="real">原色</button><button data-style="pixel">像素</button>
@@ -118,6 +121,9 @@
             />
             <details>
               <summary>更多设置</summary>
+              <label class="field">导出格式
+                <select id="format"><option value="auto">自动 · 交互用柔边 PNG</option><option value="gif">GIF</option><option value="apng">动态 PNG（透明柔边）</option></select>
+              </label>
               <label class="field">遮挡处理<select id="occlusion">
                 <option value="avoid">避开片段首尾遮挡（默认）</option>
                 <option value="keep">保留原动作，不修补</option>
