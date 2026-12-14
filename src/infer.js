@@ -203,6 +203,25 @@ self.onmessage = async ({ data }) => {
     }
     const frame = await inspect(data.bitmap, data.face)
     if (raw) {
+      // Store a small in-memory preview, never the complete frame.
+      const preview = new OffscreenCanvas(144, 90)
+      const { x, y, w, h } = frame.frame
+      const scale = Math.min(144 / w, 90 / h)
+      const ctx = preview.getContext('2d')
+      ctx.fillStyle = '#f7f0e6'
+      ctx.fillRect(0, 0, 144, 90)
+      ctx.drawImage(
+        original,
+        x,
+        y,
+        w,
+        h,
+        (144 - w * scale) / 2,
+        (90 - h * scale) / 2,
+        w * scale,
+        h * scale,
+      )
+      frame.preview = ctx.getImageData(0, 0, 144, 90)
       const rgb = raw.getImageData(0, 0, 512, 512).data
       const pets = frame.objects.filter(
         (d) => [15, 16].includes(d.kind) && d.score >= 0.21 && Math.min(d.w, d.h) >= 35,

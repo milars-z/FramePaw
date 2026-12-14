@@ -1,7 +1,8 @@
+import { maskRisk } from './foreground.js'
 import { sceneInteraction } from './interaction.js'
 import { encodeAPNG } from './apng.js'
 import { track, nearest, color, match, preview } from './tracks.js'
-import { highlights, refineMidframe } from './highlights.js'
+import { highlights, refineMidframe, sampleTimes } from './highlights.js'
 import { recoverShortGaps } from './continuity.js'
 import { scanOcclusion, chooseOcclusionPlan } from './occlusion.js'
 import { overlay, camera, capture, captureOcclusionGrid, background, paint, encode } from './render.js'
@@ -49,6 +50,10 @@ function release() {
   mask.height = 1
   for (const k of ['targets', 'clips', 'hint', 'clock', 'duration', 'reason']) $(k).replaceChildren()
   $('points').checked = false
+  $('risk').hidden = true
+  text('warning', '')
+  $('priority').value = 'auto'
+  $('priority').hidden = true
   for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
   $('seek').value = 0
 }
@@ -208,7 +213,18 @@ function analyse() {
     $('sensitive').checked = true
     return analyse()
   }
-  const { top, rest } = highlights(frames, video.duration)
+  $('priority').value = 'auto'
+  recommend()
+}
+$('priority').onchange = () => {
+  pause()
+  recommend()
+}
+function recommend() {
+  const { top, rest, options = [] } = highlights(frames, video.duration, $('priority').value)
+  $('priority').hidden = options.length < 2
+  for (const opt of $('priority').options)
+    opt.hidden = opt.value !== 'auto' && !options.includes(opt.value)
   const cuts = [...top, ...rest]
   $('clips').replaceChildren()
   $('reason').replaceChildren()
@@ -237,13 +253,27 @@ function analyse() {
       '–' +
       c.end.toFixed(1) +
       's'
+    if (i < top.length) {
+      b.dataset.kind = c.kind
+      b.dataset.coverage = c.coverage.toFixed(3)
+      const preview = nearest(frames, c.peak).preview
+      const canvas = document.createElement('canvas')
+      canvas.width = preview.width
+      canvas.height = preview.height
+      canvas.getContext('2d').putImageData(preview, 0, 0)
+      const label = document.createElement('b')
+      label.textContent = (i === 0 ? '★ ' : '') + c.reason
+      const times = document.createElement('small')
+      times.textContent = c.start.toFixed(1) + '–' + c.end.toFixed(1) + 's'
+      b.replaceChildren(canvas, label, times)
+    }
     b.onclick = () => {
       pause()
       $('from').value = c.start.toFixed(2)
       $('to').value = c.end.toFixed(2)
       for (const el of $('clips').querySelectorAll('button')) el.classList.toggle('on', el === b)
       const explain = [b.dataset.label]
-      if (c.pairScore > 0.38 && c.reason?.endsWith('变化')) explain.push('双宠互动')
+      if (c.kind === 'pair') explain.push('同框 ' + Math.round(100 * c.coverage) + '%')
       text(
         'reason',
         (i === 0 ? '首选' : '选段') + ' · ' + c.peak.toFixed(2) + ' 秒　' + explain.join('、'),
@@ -272,7 +302,10 @@ function targets() {
     const a = all.filter((d) => d.track === id).sort((a, b) => b.score - a.score)[0]
     const b = document.createElement('button')
     b.style.setProperty('--c', color(id))
-    b.append(document.createElement('i'), a.label + ' ' + id)
+    // Unstable cat/dog labels are especially common for young animals.
+    const seen = all.filter((d) => d.track === id)
+    const reliable = a.score >= 0.7 && seen.filter((d) => d.kind === a.kind).length >= 0.8 * seen.length
+    b.append(document.createElement('i'), (reliable ? a.label : '宠物') + ' ' + id)
     const coat = document.createElement('span')
     coat.className = 'coat'
     coat.setAttribute('aria-label', '蒙版内主色')
@@ -317,6 +350,16 @@ function update() {
   const framed = $('mode').value === 'framed'
   $('view').disabled = multi || still || framed
   $('bg').disabled = framed
+  const risk = $('mode').value === 'pet' ? maskRisk(segment(), ids) : ''
+  $('risk').hidden = !risk
+  $('useScene').hidden = risk === 'person'
+  const messages = {
+    person: '人物可能与宠物重叠，请检查贴纸里是否残留手脚或人影。',
+    gap: '部分帧没能认全选中的宠物。',
+    edge: '轮廓大小突变，抠图边缘可能闪动。',
+    space: '宠物相隔较远，抠图可能漏掉中间的玩具。',
+  }
+  text('warning', !risk ? '' : messages[risk] + (risk === 'person' ? '' : '小窗会保留局部背景和人物。'))
   text(
     'hint',
     !ids.size
@@ -424,6 +467,10 @@ for (const k of ['from', 'to'])
     video.currentTime = from()
     targets()
   }
+$('useScene').onclick = () => {
+  $('mode').value = 'framed'
+  $('mode').dispatchEvent(new Event('change'))
+}
 $('mode').onchange = () => {
   $('occlusion').disabled = $('mode').value !== 'pet'
   update()
@@ -489,8 +536,10 @@ $('make').onclick = async () => {
     opt.fps = Math.min(opt.fps, 15)
     opt.size = Math.min(opt.size, 360)
   }
+  const pick = $('clips').querySelector('button.on')
   const start = from(),
     count = Math.max(2, Math.round((to() - start) * opt.fps)),
+    times = sampleTimes(start, to(), count, Number(pick?.dataset.peak)),
     samples = [],
     work = []
   screen('busy')
@@ -498,7 +547,7 @@ $('make').onclick = async () => {
   progress(0, '准备蒙版…')
   try {
     for (let i = 0; i < count; i++) {
-      const t = start + ((to() - start) * i) / count,
+      const t = times[i],
         guide = nearest(frames, t)
       let raw = guide
       if (Math.abs(t - guide.t) > 0.001) raw = await detect(t, n, false)
@@ -517,11 +566,10 @@ $('make').onclick = async () => {
     const interaction = opt.mode === 'interaction' ? sceneInteraction(work, ids) : null
     const hits = opt.occlusion === 'keep' ? [] : scanOcclusion(work)
     let plan = chooseOcclusionPlan(work, hits, opt.occlusion)
-    const pick = $('clips').querySelector('button.on')
     // A trim intended to hide an occluder must never discard the picked reaction.
     if (pick && plan.trimmed) {
       const peak = Number(pick.dataset.peak)
-      if (peak < plan.frames[0].t || peak >= plan.frames.at(-1).t + 1 / opt.fps)
+      if (peak < plan.frames[0].t || peak > plan.frames.at(-1).t)
         plan = chooseOcclusionPlan(work, hits, 'keep')
     }
     const kept = plan.frames.slice()
@@ -576,12 +624,13 @@ $('make').onclick = async () => {
         : encode(pixels, opt)
     const usePNG = result.blob.type === 'image/png'
     check(n)
+    const finish = Math.min(to(), kept.at(-1).t + (to() - start) / count)
     release()
     output = URL.createObjectURL(result.blob)
     $('gif').src = output
     $('save').href = output
     $('save').dataset.begin = kept[0].t.toFixed(3)
-    $('save').dataset.finish = (kept.at(-1).t + work[1].t - work[0].t).toFixed(3)
+    $('save').dataset.finish = finish.toFixed(3)
     $('save').download = usePNG ? 'framepaw.png' : 'framepaw.gif'
     text('save', usePNG ? '下载动态 PNG' : '下载 GIF')
     text(

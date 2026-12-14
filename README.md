@@ -1,10 +1,13 @@
-# 帧爪 FramePaw Web 5
+# 帧爪 FramePaw Web 5.1
 
 在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
 
-[神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
+[选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
 
 ## 使用
+
+- 5.1 展示最多三张候选缩略图。如果片中有多类足够强的候选，可以切换综合、神态、互动或动作优先。只对当前视频生效。导出时优先保留峰值采样。
+- 识别到缺帧、轮廓突变或远距离互动时，会提醒检查透明抠图。小窗模式需要主动选择。检测到人时请留意隐私，模型不能保证识别和排除所有人物。
 
 - 导入后默认选中推荐得分最高的片段。最多显示三个首选，标注峰值和推荐原因。可以展开完整动作，保留原有连续片段。勾选「面部定位」检查双眼、耳朵和嘴部的估计位置。彩色标记只在编辑时显示。
 - 想保留互相遮挡的动作，可在「保留内容」里选「互动小窗」。固定窗口内会显示原视频中的背景、其他动物和人，导出后请先检查。透明模式也可能残留旁人的手脚。面部变化只是候选线索，不能用来判断宠物情绪或健康。
@@ -21,7 +24,7 @@
 
 ## 运行与构建
 
-已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。网页默认在 http://127.0.0.1:8768/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
+已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。5.1 便携版网页在 http://127.0.0.1:8769/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
 
 从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
 
@@ -83,6 +86,7 @@ FramePaw/
 │   └── render.js                 蒙版、固定底图、镜头、贴纸和 GIF
 ├── public/                       演示视频和贴图，构建后含 pet.onnx 与 cat.json
 ├── tools/
+│   ├── preference.py、preference.html  离线对照与选择导出
 │   ├── landmarks.py、comparison.py  面部模型、开发者对照页
 │   ├── convert.py、cat.xml       固定来源、权重转换和猫脸级联
 │   ├── build.mjs                 准备静态页面

@@ -34,6 +34,9 @@ try {
       await p.setInputFiles('#file', file)
       await p.locator('#editor:visible,#error:visible').first().waitFor()
       if (await p.isVisible('#error')) throw Error(await p.innerText('#error'))
+      const index = Number(process.env.BENCH_PICK || 1) - 1
+      if (index) await p.locator('#clips>button').nth(index).click({ timeout: 3000 })
+      meta.pick = index + 1
       await p.waitForTimeout(280)
       Object.assign(
         meta,

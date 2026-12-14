@@ -86,7 +86,15 @@
               <label title="绿点为双眼，黄点为耳部，粉点为口部区域。低置信度时不显示"><input id="points" type="checkbox" /> 面部定位</label>
             </div>
             <small id="hint"></small>
-            <strong id="reason" aria-live="polite"></strong>
+            <div class="line wrap">
+              <strong id="reason" aria-live="polite"></strong>
+              <select id="priority" aria-label="本次选段偏好" hidden>
+                <option value="auto">综合推荐</option>
+                <option value="face">神态优先</option>
+                <option value="pair">互动优先</option>
+                <option value="motion">动作优先</option>
+              </select>
+            </div>
             <div id="clips"></div>
           </article>
           <aside>
@@ -97,6 +105,10 @@
             <label class="field">保留内容
               <select id="mode"><option value="pet">仅宠物</option><option value="framed">互动小窗 · 保留局部原景</option><option value="interaction">场景交互 · 保留接触遮挡物</option></select>
             </label>
+            <div id="risk" hidden>
+              <span id="warning"></span>
+              <button id="useScene">改用互动小窗</button>
+            </div>
             <div class="options" id="styles">
               <button data-style="sticker" class="on">白边贴纸</button
               ><button data-style="real">原色</button><button data-style="pixel">像素</button>

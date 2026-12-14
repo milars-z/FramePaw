@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { features, compare, between } from '../src/signals.js'
-import { highlights } from '../src/highlights.js'
-import { competingMask } from '../src/foreground.js'
+import { highlights, rankCuts, sampleTimes } from '../src/highlights.js'
+import { competingMask, maskRisk } from '../src/foreground.js'
 
 const pts = {
   l: { x: 120, y: 150 },
@@ -84,4 +84,86 @@ test('mask conflict guard protects duplicate pets while keeping real human occlu
   assert(!competingMask({ ...human, score: 0.92 }, [pet]))
   assert(!competingMask({ ...human, mask: animal(3, 176).mask }, [pet]))
   assert(!competingMask(human, [{ ...pet, recovered: true }]))
+})
+
+test('a second detection in just two frames cannot claim an interaction', () => {
+  const frames = Array.from({ length: 20 }, (_, i) => ({
+    t: i / 4,
+    shot: 0,
+    pets: [animal(1), ...([8, 9].includes(i) ? [animal(2, i === 8 ? 295 : 189)] : [])],
+  }))
+  assert(highlights(frames, 5).top.every((c) => c.kind !== 'pair'))
+})
+test('camera translation alone is not an approach', () => {
+  const frames = Array.from({ length: 20 }, (_, i) => ({
+    t: i / 4,
+    shot: 0,
+    pets: [animal(1, 20 + 9 * i), animal(2, 130 + 9 * i)],
+  }))
+  assert(highlights(frames, 5).top.every((c) => c.kind !== 'pair'))
+})
+test('a sustained tilt is detected, a one-frame anchor jump is ignored', () => {
+  const frames = Array.from({ length: 20 }, (_, i) => ({ t: i / 4, shot: 0, pets: [animal(1)] }))
+  const rotated = { ...blank, points: { ...pts, r: { x: 173, y: 181 } } }
+  frames[10].pets[0].signal = rotated
+  assert(highlights(frames, 5).top.every((c) => c.reason !== '歪头动作'))
+  for (const f of frames.slice(10)) f.pets[0].signal = rotated
+  assert.equal(highlights(frames, 5).top[0].reason, '歪头动作')
+})
+test('sustained pair approach and separation is distinct from sharing a frame', () => {
+  const frames = Array.from({ length: 24 }, (_, i) => ({
+    t: i / 4,
+    shot: 0,
+    pets: [animal(1), animal(2, Math.min(362, 200 + Math.abs(i - 12) * 54))],
+  }))
+  const [cut] = highlights(frames, 6).top
+  assert.equal(cut.kind, 'pair')
+  assert.equal(cut.reason, '靠近又分开')
+  assert.equal(cut.coverage, 1)
+})
+test('the winning evidence owns the time stamp, including between analysis samples', () => {
+  const frames = Array.from({ length: 24 }, (_, i) => {
+    const pets = [animal(1)]
+    return { t: i / 4, shot: 0, objects: pets, pets }
+  })
+  Object.assign(frames[11].pets[0], { midIndex: 0, mid: { eye: 0.96, mouth: 0, ear: 0 } })
+  const [cut] = highlights(frames, 6).top
+  assert.equal(cut.peak, 2.625)
+  for (const fps of [5, 8, 12, 24]) {
+    const count = Math.round((cut.end - cut.start) * fps)
+    const times = sampleTimes(cut.start, cut.end, count, cut.peak)
+    assert(times.includes(cut.peak))
+    assert.equal(times.length, count)
+    assert(times.every((t, i) => t >= cut.start && t < cut.end && (!i || t > times[i - 1])))
+  }
+  assert.deepEqual(sampleTimes(1, 2, 4, NaN), [1, 1.25, 1.5, 1.75])
+})
+test('preference reranks without persistence, alternatives avoid duplicates', () => {
+  const cuts = [
+    { start: 0, end: 2, best: 1, kind: 'face', reason: '眼周变化' },
+    { start: 2, end: 4, best: 0.92, kind: 'face', reason: '眼周变化' },
+    { start: 4, end: 6, best: 0.8, kind: 'pair', reason: '爪部靠近' },
+    { start: 4.5, end: 6.5, best: 0.79, kind: 'pair', reason: '双宠靠近' },
+  ]
+  assert.deepEqual(
+    rankCuts(cuts, 'pair').map((c) => c.start),
+    [4, 0, 2],
+  )
+  assert.deepEqual(
+    rankCuts(cuts).map((c) => c.start),
+    [0, 4, 2],
+  )
+})
+
+test('show a scene suggestion only when appropriate and flag overlapping people first', () => {
+  const selected = new Set([1, 2])
+  const a = animal(1),
+    b = animal(2, 230)
+  const first = { pets: [a, b] }
+  assert.equal(maskRisk([first, first], selected), '')
+  assert.equal(maskRisk([first, { pets: [a] }], selected), 'gap')
+  assert.equal(maskRisk([first, { pets: [a, { ...b, area: b.area * 2 }] }], selected), 'edge')
+  assert.equal(maskRisk([{ pets: [a, animal(2, 365)] }], selected), 'space')
+  assert.equal(maskRisk([{ pets: [a], objects: [{ ...a, kind: 0 }] }], selected), 'person')
+  assert.equal(maskRisk([first], new Set()), '')
 })

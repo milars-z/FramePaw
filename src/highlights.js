@@ -34,33 +34,92 @@ function motion(d, old) {
   for (let j = 0; j < 4096; j++) diff += Math.abs(d.mask[j] - old.mask[j]) / 255
   return limit(0.6 * dist + (0.52 * diff) / Math.max(6, d.area + old.area))
 }
-function pair(a, b, aa, bb) {
+// Track evidence across ±0.5 s. Use one shared scale so a changing box alone
+// cannot make two animals look as if they moved together.
+function pair(a, b, aa, bb, context) {
   const span = scale(a, b)
-  if (span < 18 || overlap(a, b) > 0.74) return { value: 0 }
+  if (span < 18 || overlap(a, b) > 0.74) return null
+  const samples = context.map((f) => {
+    if (!f) return null
+    const x = f.pets.find((d) => d.track === a.track)
+    const y = f.pets.find((d) => d.track === b.track)
+    if (!x || !y || overlap(x, y) > 0.74) return null
+    return { gap: distance(point(x), point(y)) / span, confidence: Math.min(x.score, y.score) }
+  })
+  const good = samples.filter(Boolean)
+  if (good.length < 3) return null
   const now = distance(point(a), point(b)) / span
-  const before = distance(point(aa), point(bb)) / scale(aa, bb)
-  const approach = limit((before - now) * 2.8)
-  const near = limit((1.38 - now) * 1.3)
+  const before = samples[0]?.gap ?? samples[1]?.gap ?? now
+  const after = samples[4]?.gap ?? samples[3]?.gap ?? now
+  const approach = limit((before - now - 0.055) * 3)
+  const rebound = approach > 0.33 && after - now > 0.16 && now < 1.08
+  const near = limit((1.48 - now) * 1.45)
   const nose = !!(a.snout && b.snout && distance(a.snout, b.snout) < span * 0.4)
   const touch = (a.paws || []).some((p) => onEdge(p, b)) || (b.paws || []).some((p) => onEdge(p, a))
-  const action = Math.min(1, motion(a, aa) + motion(b, bb))
-  const value = limit(
-    near * 0.3 + near * approach * 0.42 + (nose ? 0.29 : 0) + (touch ? 0.26 : 0) + near * action * 0.33,
-  )
+  const relative =
+    Math.hypot(
+      point(a).x - point(aa).x - point(b).x + point(bb).x,
+      point(a).y - point(aa).y - point(b).y + point(bb).y,
+    ) / span
+  const action = limit(relative * 3 + 0.35 * Math.min(motion(a, aa), motion(b, bb)))
+  const confidence = limit(good.reduce((n, v) => n + v.confidence, 0) / good.length / 0.43)
+  const support = (0.4 + (0.6 * good.length) / context.length) * (0.35 + 0.65 * confidence)
+  const value =
+    support *
+    limit(
+      near * (0.16 + 0.38 * approach + 0.34 * action) +
+        (nose ? 0.31 : 0) +
+        (touch ? 0.24 : 0) +
+        (rebound ? 0.16 : 0),
+    )
   return {
     value,
-    label: nose ? '鼻尖靠近' : touch ? '爪部靠近' : approach > 0.22 ? '双宠靠近' : '同框动作',
+    ids: [a.track, b.track],
+    label: nose
+      ? '鼻尖靠近'
+      : touch
+        ? '爪部靠近'
+        : rebound
+          ? '靠近又分开'
+          : approach > 0.26
+            ? '双宠靠近'
+            : '同框动作',
   }
 }
-function measure(f, prev) {
-  const stable = prev && prev.shot === f.shot && f.t - prev.t < 0.33
-  const previous = (d) => (stable ? prev.pets.find((b) => b.track === d.track) : undefined)
-  const parts = { eye: 0, ear: 0, mouth: 0 }
+
+function tilt(a, b, c) {
+  if (
+    !a ||
+    !b ||
+    !c ||
+    [a, c].some(
+      (s) =>
+        s.points.source !== b.points.source ||
+        Math.min(s.span, b.span) < 18 ||
+        Math.abs(s.span / b.span - 1) > 0.24,
+    )
+  )
+    return 0
+  const angle = ({ points: { l, r } }) => Math.atan2(r.y - l.y, r.x - l.x)
+  const delta = angle(b) - angle(a)
+  // A single outlier returning immediately to baseline is often an unstable eye.
+  if (Math.abs(angle(c) - angle(b)) > Math.abs(delta) * 0.65) return 0
+  return limit((Math.abs(delta) - 0.15) / 0.36)
+}
+
+function measure(f, i, frames) {
+  const context = frames
+    .slice(Math.max(0, i - 2), i + 3)
+    .filter((x) => x.shot === f.shot && Math.abs(x.t - f.t) <= 0.51)
+  const at = (offset) => context.find((x) => Math.abs(x.t - f.t - offset) < 0.01)
+  const prev = at(-0.25)
+  const nearby = [-0.5, -0.25, 0, 0.25, 0.5].map(at)
+  const previous = (d) => prev?.pets.find((b) => b.track === d.track)
   let quality = 0,
     action = 0,
     duet = { value: 0 },
-    midPeak = false,
     face = false
+  let expression = { strength: 0, peak: f.t, parts: { eye: 0, ear: 0, mouth: 0 } }
   for (const d of f.pets) {
     const old = previous(d)
     quality = Math.max(
@@ -73,28 +132,53 @@ function measure(f, prev) {
     const change = compare(d.signal, old.signal)
     if (change) {
       const mid = prev.objects?.[d.midIndex] === old ? d.mid : null
-      for (const k of Object.keys(parts)) {
-        if ((mid?.[k] || 0) > Math.max(0.25, change[k], ...Object.values(parts))) midPeak = true
-        parts[k] = Math.max(parts[k], change[k], mid?.[k] || 0)
+      const find = (frame) => frame?.pets.find((x) => x.track === d.track)?.signal
+      const next = find(nearby[3])
+      const outgoing = compare(d.signal, next),
+        baseline = compare(old.signal, next)
+      const parts = {},
+        midWins = {}
+      for (const key of Object.keys(change)) {
+        // Brief, localized excursion with a return to the original appearance.
+        const pulse =
+          baseline && outgoing ? Math.max(0, Math.min(change[key], outgoing[key]) - baseline[key]) : 0
+        const direct = change[key] + 0.32 * pulse,
+          middle = 1.18 * (mid?.[key] || 0)
+        parts[key] = Math.max(direct, middle)
+        midWins[key] = middle > direct
+      }
+      const key = Object.keys(parts).sort((a, b) => parts[b] - parts[a])[0]
+      const turn = Math.min(tilt(find(nearby[0]), d.signal, next), tilt(old.signal, d.signal, next))
+      const strength = Math.max(turn * 0.72, parts[key])
+      if (strength > expression.strength) {
+        const rotated = turn * 0.72 > parts[key]
+        expression = {
+          strength,
+          parts,
+          track: d.track,
+          label: rotated ? '歪头动作' : partNames[key],
+          peak: !rotated && midWins[key] ? f.t - 0.125 : f.t,
+        }
       }
     }
     for (const b of f.pets) {
       const bb = previous(b)
       if (!bb || b.track <= d.track) continue
-      const interaction = pair(d, b, old, bb)
-      if (interaction.value > duet.value) duet = interaction
+      const interaction = pair(d, b, old, bb, nearby)
+      if (interaction && interaction.value > duet.value) duet = interaction
     }
   }
-  const key = Object.keys(parts).sort((a, b) => parts[b] - parts[a])[0]
-  const detail = parts[key]
+  const detail = expression.strength
   const value =
-    (0.24 * quality + 0.3 * action + 0.76 * detail + 0.71 * duet.value + (face ? 0.08 : 0)) *
-    (stable ? 1 : 0.6)
+    (0.24 * quality + 0.3 * action + 0.76 * detail + 0.92 * duet.value + (face ? 0.08 : 0)) *
+    (prev ? 1 : 0.6)
+  const kind =
+    duet.value > 0.38 && duet.value >= detail * 0.8 ? 'pair' : detail > 0.24 ? 'face' : 'motion'
   const label =
-    duet.value > 0.38 && duet.value >= detail * 0.8
+    kind === 'pair'
       ? duet.label
-      : detail > 0.24
-        ? partNames[key]
+      : kind === 'face'
+        ? expression.label
         : action > 0.22
           ? '动作变化'
           : f.pets.length > 1
@@ -104,28 +188,56 @@ function measure(f, prev) {
               : '完整动作'
   return {
     t: f.t,
-    peak: midPeak ? f.t - 0.125 : f.t,
+    peak: kind === 'face' ? expression.peak : f.t,
+    kind,
     value,
     detail,
-    parts,
+    parts: expression.parts,
     duet: duet.value,
     action,
     label,
     ids: f.pets.map((d) => d.track),
+    focus: kind === 'pair' ? duet.ids : kind === 'face' ? [expression.track] : [],
   }
 }
+
+// Keep the best overall moment, then prefer comparably strong, different reactions.
+export function rankCuts(candidates, preference = 'auto') {
+  const top = []
+  const score = (c) =>
+    c.best *
+    (c.kind === preference ? 1.55 : 1) *
+    (top.some((t) => t.reason === c.reason) ? 0.68 : top.some((t) => t.kind === c.kind) ? 0.86 : 1)
+  while (top.length < 3) {
+    const next = candidates
+      .filter((c) => !top.some((t) => Math.min(t.end, c.end) - Math.max(t.start, c.start) > 0.28))
+      .sort((a, b) => score(b) - score(a))[0]
+    if (!next) break
+    top.push(next)
+  }
+  return top
+}
+
+// Replace only the closest sample; retain the requested number of frames and playback cadence.
+export function sampleTimes(start, end, count, peak) {
+  const step = (end - start) / count
+  const times = Array.from({ length: count }, (_, i) => start + step * i)
+  if (Number.isFinite(peak) && peak >= start && peak < end)
+    times[Math.min(count - 1, Math.round((peak - start) / step))] = peak
+  return times
+}
 // Search short windows inside each continuous shot. Keep original long cuts selectable.
-export function highlights(frames, duration) {
+export function highlights(frames, duration, preference = 'auto') {
   const base = clips(frames, duration)
-  const signals = frames.map((f, i) => measure(f, frames[i - 1]))
+  const signals = frames.map(measure)
   const choices = []
   for (const c of base) {
     const segment = signals.filter((m) => m.t >= c.start && m.t < c.end)
     const len = c.end - c.start
-    const ranked = []
+
     for (const m of segment) {
       if (!m.ids.length) continue
-      const length = len <= 3.25 ? len : Math.min(len, m.duet > 0.38 ? 2.75 : 2.25)
+      const length = len <= 3.25 ? len : Math.min(len, m.kind === 'pair' ? 2.75 : 2.25)
       const start = Math.max(c.start, Math.min(c.end - length, m.peak - 0.44 * length))
       const end = start + length
       const inside = segment.filter((x) => x.t >= start && x.t < end)
@@ -133,11 +245,18 @@ export function highlights(frames, duration) {
       const present = inside.filter((x) => x.ids.length).length / inside.length
       const continuity =
         inside.filter((x) => x.ids.some((id) => m.ids.includes(id))).length / inside.length
+      // Require both actors over the full window for a pair recommendation.
+      const coverage = m.focus.length
+        ? inside.filter((x) => m.focus.every((id) => x.ids.includes(id))).length / inside.length
+        : continuity
+      if (m.kind === 'pair' && coverage < 0.43) continue
       const best =
         (m.value + (0.28 * near.reduce((n, x) => n + x.value, 0)) / near.length) *
         present *
-        (0.6 + 0.4 * continuity)
-      ranked.push({
+        (0.5 + 0.5 * coverage)
+      choices.push({
+        kind: m.kind,
+        coverage,
         ...c,
         start,
         end,
@@ -148,14 +267,12 @@ export function highlights(frames, duration) {
         pairScore: m.duet,
       })
     }
-    for (const item of ranked.sort((a, b) => b.best - a.best)) {
-      if (choices.some((w) => Math.min(w.end, item.end) - Math.max(w.start, item.start) > 0.28)) continue
-      choices.push(item)
-    }
   }
-  const top = choices.sort((a, b) => b.best - a.best).slice(0, 3)
+  const top = rankCuts(choices, preference)
   const rest = base.filter(
     (c) => !top.some((t) => Math.abs(t.start - c.start) < 0.01 && Math.abs(t.end - c.end) < 0.01),
   )
-  return { top, rest }
+  const high = Math.max(0, ...choices.map((c) => c.best))
+  const options = [...new Set(choices.filter((c) => c.best >= 0.65 * high).map((c) => c.kind))]
+  return choices.length ? { top, rest, options } : { top, rest }
 }

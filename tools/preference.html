@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>帧爪 · 你会发哪一张？</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1140px;
+      padding: 24px 4vw;
+      background: #fffbf4;
+      color: #332d30;
+      font:
+        15px/1.6 system-ui,
+        'Microsoft YaHei',
+        sans-serif;
+    }
+    section {
+      background: white;
+      padding: 20px;
+      border: 1px solid #eddfd1;
+      border-radius: 24px;
+      margin: 20px 0;
+    }
+    h1,
+    h2,
+    p {
+      margin: 6px 0 10px;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 36px);
+    }
+    h2 {
+      font-size: 18px;
+    }
+    small,
+    p {
+      color: #665f5c;
+    }
+    a {
+      color: #9d401f;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr 1fr;
+      align-items: center;
+      gap: 16px;
+    }
+    figure {
+      margin: 0;
+      text-align: center;
+      min-width: 0;
+    }
+    img,
+    video {
+      width: 100%;
+      display: block;
+      object-fit: contain;
+      border-radius: 14px;
+    }
+    img {
+      aspect-ratio: 1;
+      background: repeating-conic-gradient(#eee9e2 0 25%, #faf8f6 0 50%) 0 0/20px 20px;
+    }
+    video {
+      background: #312d2a;
+      aspect-ratio: 16/9;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      background: #fff5e8;
+      color: #8e3618;
+      padding: 7px 12px;
+      border-radius: 12px;
+      border: 1px solid #eed8be;
+      margin: 6px 2px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    button[aria-pressed='true'],
+    button:hover:enabled,
+    #save {
+      color: white;
+      background: #b33c18;
+      border-color: #b33c18;
+    }
+    header,
+    .line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    details {
+      margin-top: 8px;
+    }
+    summary {
+      cursor: pointer;
+      color: #a04421;
+    }
+    details img {
+      width: min(270px, 90%);
+    }
+    .extras {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .extras details {
+      flex: 1;
+      min-width: min(250px, 100%);
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .code {
+      color: #a34324;
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+    @media (max-width: 700px) {
+      .grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      figure:first-child {
+        grid-column: 1/-1;
+      }
+      section {
+        padding: 12px;
+      }
+      button {
+        font-size: 13px;
+        padding: 7px;
+      }
+      body {
+        font-size: 14px;
+      }
+    }
+  </style>
+  <header><b class="code">FRAMEPAW　/　5.1</b><button id="reveal">查看所有排名</button></header>
+  <h1>发给朋友，你会挑哪一张？</h1>
+  <p>
+    同一段原片，两个自动选段。左右顺序随机，点击喜欢的 GIF
+    下方按钮即可揭晓排名。可以修改选择，或跳过。展开旧版可看同一素材的上轮结果。
+  </p>
+  <main></main>
+  <div class="line">
+    <b id="count" aria-live="polite"></b><button id="save" disabled>下载我的选择</button>
+  </div>
+  <p>
+    选择只留在本页，刷新就会消失。手动下载的 JSON
+    仅含样本编号、两段的时刻与类型、选择和揭晓状态，不含视频或设备信息。页面不会上传或自动训练。
+  </p>
+  <small
+    >素材来自 Wikimedia Commons。第 1、2、5 组为新样本，另两组为回归。均从开头截取，静音缩放并转码为
+    MP4，再经抠图、描边和 GIF 编码。每组衍生文件沿用对应原片许可。</small
+  >
+  <script>
+    const rows = 'SAMPLE_DATA'
+    const votes = new Map()
+    const count = document.querySelector('#count'),
+      save = document.querySelector('#save')
+    const display = (m) =>
+      m.label + ' · ' + Number(m.begin).toFixed(2) + '–' + Number(m.finish).toFixed(2) + ' 秒'
+    const reveals = []
+    for (const r of rows) {
+      const section = document.createElement('section')
+      const order = Math.random() < 0.5 ? ['alt', 'top'] : ['top', 'alt']
+      const url = 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(r.source)
+      const license =
+        'https://creativecommons.org/' +
+        (r.license.startsWith('zero') ? 'publicdomain/' : 'licenses/') +
+        r.license +
+        '/'
+      const data = (m) =>
+        m.unique + '/' + m.frames + ' 帧互异 · ' + (m.ms / 1000).toFixed(1) + ' 秒生成'
+      const figure = (k, i) =>
+        '<figure><img alt="选段 ' +
+        (i ? 'B' : 'A') +
+        '" src="' +
+        r.n +
+        '/' +
+        k +
+        '.gif"><button aria-pressed="false">选 ' +
+        (i ? 'B' : 'A') +
+        '</button><div hidden><b>' +
+        (k === 'top' ? '首选' : '备选') +
+        '</b>　' +
+        display(r[k]) +
+        '<br><small>' +
+        data(r[k]) +
+        '</small><br><button class="play">回看这段原片</button></div></figure>'
+      section.innerHTML =
+        '<h2>0' +
+        r.n +
+        '　' +
+        r.title +
+        '</h2><div class="grid"><figure><video muted playsinline controls preload="auto" poster="' +
+        r.n +
+        '/cover.jpg" src="' +
+        r.n +
+        '/video.mp4"></video><button class="all">播放完整样片</button></figure>' +
+        order.map(figure).join('') +
+        '</div><div class="line"><small><a href="' +
+        url +
+        '">原作</a> · ' +
+        r.author +
+        ' · <a href="' +
+        license +
+        '">CC ' +
+        r.license.toUpperCase().replace('/', ' ') +
+        '</a></small><div><button aria-pressed="false">差不多</button><button aria-pressed="false">都不想发</button></div></div><details><summary>查看 Web 5.0 首选</summary><p>' +
+        display(r.old) +
+        ' · ' +
+        data(r.old) +
+        '</p><img alt="旧版首选" src="' +
+        r.n +
+        '/old.gif"></details>'
+      const extras = document.createElement('div')
+      extras.className = 'extras'
+      extras.append(section.querySelector('details'))
+      if (r.scene) {
+        const more = document.createElement('details')
+        more.innerHTML =
+          '<summary>对照首选的互动小窗</summary><p>' +
+          display(r.scene) +
+          ' · ' +
+          data(r.scene) +
+          '</p><img alt="保留局部原景" src="' +
+          r.n +
+          '/scene.gif">'
+        extras.append(more)
+      }
+      section.append(extras)
+      const video = section.querySelector('video')
+      let stop = Infinity,
+        shown = false
+      video.ontimeupdate = () => {
+        if (video.currentTime >= stop) {
+          video.pause()
+          stop = Infinity
+        }
+      }
+      function play(m) {
+        stop = m ? Number(m.finish) : Infinity
+        video.currentTime = m ? Number(m.begin) : 0
+        video.play().catch(() => {})
+      }
+      section.querySelector('.all').onclick = () => play()
+      section.querySelectorAll('.play').forEach((b, i) => (b.onclick = () => play(r[order[i]])))
+      const reveal = () => {
+        shown = true
+        section.querySelectorAll('figure div').forEach((d) => (d.hidden = false))
+      }
+      section.querySelectorAll('details').forEach(
+        (d) =>
+          (d.ontoggle = () => {
+            if (d.open) shown = true
+          }),
+      )
+      reveals.push(reveal)
+      const buttons = section.querySelectorAll('[aria-pressed]')
+      buttons.forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            const choice = [...order, 'tie', 'neither'][i]
+            votes.set(r.n, {
+              sample: r.n,
+              choice,
+              revealedBeforeChoice: shown,
+              options: order.map((key) => ({ key, label: r[key].label, peak: r[key].peak })),
+            })
+            buttons.forEach((a) => a.setAttribute('aria-pressed', String(a === b)))
+            reveal()
+            update()
+          }),
+      )
+      document.querySelector('main').append(section)
+    }
+    function update() {
+      count.textContent = '已选 ' + votes.size + ' / ' + rows.length + ' 组'
+      save.disabled = !votes.size
+    }
+    update()
+    document.querySelector('#reveal').onclick = (e) => {
+      reveals.forEach((f) => f())
+      e.target.hidden = true
+    }
+    save.onclick = () => {
+      const link = document.createElement('a')
+      link.download = 'framepaw-5.1-votes.json'
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify([...votes.values()], null, 2)], { type: 'application/json' }),
+      )
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
+  </script>
+</html>
