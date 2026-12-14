@@ -60,3 +60,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Optional Cutie Web export
+Cutie, copyright (c) 2024 Ho Kei Cheng. Source license in cutie-license.txt in builds with the optional graphs.
+https://github.com/hkchengrex/Cutie/tree/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a
+Converted locally from https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-base-mega.pth
+Code license does not establish separate permissions for weights or training data.

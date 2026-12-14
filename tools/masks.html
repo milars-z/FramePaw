@@ -159,12 +159,15 @@
   <main></main>
   <small
     >均为上一轮 Wikimedia Commons
-    授权素材。裁短、静音、转码后做成透明贴纸，衍生文件沿用各自原片许可。模型计时只含跟踪阶段，不含加载权重、网页分析与
-    GIF 编码。更多数据见 results.json。</small
+    授权素材。裁短、静音、转码后做成透明贴纸，衍生文件沿用各自原片许可。网页总耗时包括分析、加载和编码。单独列出的跟踪耗时只含模型跟踪。更多数据见 results.json。</small
   >
   <script>
     const rows = 'MASK_DATA'
-    const names = { old: '5.1 旧版', web: '5.2 浏览器', sam: 'SAM 2.1 Tiny', cutie: 'Cutie' }
+    const fine = !!rows[0].fine
+    if (fine) document.querySelector('header').textContent = 'FRAMEPAW ／ 5.3'
+    const names = fine
+      ? {old: '5.1 旧版', web: '5.2 标准', cutie: 'Cutie 本机 Python', fine: 'Cutie 网页'}
+      : { old: '5.1 旧版', web: '5.2 浏览器', sam: 'SAM 2.1 Tiny', cutie: 'Cutie' }
     for (const r of rows) {
       const el = document.createElement('article')
       const dir = r.n + '/'
@@ -214,10 +217,10 @@
         count +
         '" value="1" aria-label="同步查看帧"><b>循环中</b></div><div class="grid">' +
         cards +
-        '</div><p>跟踪耗时　SAM 2.1 ' +
-        r.sam.time +
-        ' 秒　·　Cutie ' +
-        r.cutie.time +
+        '</div><p>' +
+        (fine
+          ? '网页总耗时　标准 ' + r.webTime + ' 秒　·　Cutie 网页 ' + r.fineTime
+          : '跟踪耗时　SAM 2.1 ' + r.sam.time + ' 秒　·　Cutie ' + r.cutie.time) +
         ' 秒</p><details><summary>查看原片与授权</summary><video controls playsinline muted preload="metadata" src="' +
         dir +
         'video.mp4"></video><button>播放选段</button>　<a href="https://commons.wikimedia.org/wiki/File:' +

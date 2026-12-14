@@ -1,13 +1,13 @@
-# 帧爪 FramePaw Web 5.2
+# 帧爪 FramePaw Web 5.3
 
 在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
 
-[5.2 稳定蒙版、SAM 2.1 和 Cutie 实测及安装](docs/temporal.md) · [选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
+[5.3 浏览器 Cutie 部署与实测](docs/cutie-web.md) · [5.2 稳定蒙版、SAM 2.1 和 Cutie 实测及安装](docs/temporal.md) · [选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
 
 ## 使用
 
 - 「仅宠物」默认逐帧稳定轮廓，抑制突然吞入背景或丢失一部分身体。单宠可选「神态特写」，推荐片段还能在更多设置中让峰值多停 0.12 秒。
-- 日常网页无需 PyTorch。精细模式为单独的本机命令行，支持 Cutie 或 SAM 2.1 Tiny，选段经本机进程管道传给 Python。额外依赖、下载和对照在 [5.2 实验记录](docs/temporal.md)。
+- 在「仅宠物」下勾选「Cutie 精细抠图」，导出时才在浏览器内加载约 136.5 MiB 的额外模型。建议桌面 Chrome。便携版已包含，源码版按 [网页 Cutie 构建指南](docs/cutie-web.md) 准备可选权重。网页运行无需 Python。原有 [Cutie 与 SAM 2.1 命令行](docs/temporal.md) 仍可使用。
 - 展示最多三张候选缩略图。如果片中有多类足够强的候选，可以切换综合、神态、互动或动作优先。只对当前视频生效。导出时优先保留峰值采样。
 - 识别到缺帧、轮廓突变或远距离互动时，会提醒检查透明抠图。小窗模式需要主动选择。检测到人时请留意隐私，模型不能保证识别和排除所有人物。
 
@@ -26,9 +26,9 @@
 
 ## 运行与构建
 
-已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。5.2 便携版网页在 http://127.0.0.1:8771/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
+已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。5.3 便携版网页在 http://127.0.0.1:8773/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
 
-从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
+以下命令默认构建标准版。要启用网页精细抠图，请再执行 [Cutie 导出步骤](docs/cutie-web.md)。从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
 
 ```powershell
 git clone --branch improve/expression-highlights https://github.com/milars-z/FramePaw.git
@@ -78,6 +78,7 @@ FramePaw/
 ├── src/
 │   ├── index.html、style.css     单页界面、移动布局
 │   ├── app.js                    选段、视频取帧、资源释放
+│   ├── cutie.js                  可选的浏览器视频蒙版跟踪线程
 │   ├── infer.js                  Web Worker、实例分割、弱目标复检
 │   ├── landmarks.js、signals.js  关键点与眼耳口局部变化
 │   ├── temporal.js、engine.js     运动对齐、面积控制和精细模式入口
@@ -94,6 +95,7 @@ FramePaw/
 │   ├── preference.py、preference.html  离线对照与选择导出
 │   ├── landmarks.py、comparison.py  面部模型、开发者对照页
 │   ├── convert.py、cat.xml       固定来源、权重转换和猫脸级联
+│   ├── export_cutie.py           导出三份可选 ONNX 图
 │   ├── build.mjs                 准备静态页面
 │   └── serve.mjs                 只读本机服务
 ├── docs/                         调研、许可、第三方声明
@@ -102,7 +104,7 @@ FramePaw/
 ├── requirements.txt              Python 构建依赖
 ├── package.json、package-lock.json
 ├── .cache/、.venv/、node_modules/ 仅开发机
-└── dist/                         生成的静态站点，约 98 MB
+└── dist/                         静态站点，标准约 99 MB，含 Cutie 约 242 MB
 ```
 
 ## 隐私与网页部署

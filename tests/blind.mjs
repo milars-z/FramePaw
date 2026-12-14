@@ -54,11 +54,13 @@ try {
       await p.screenshot({ path: dir + '/selection.jpg', quality: 85, fullPage: true })
       if (!meta.enabled) throw Error('No selection')
       if (process.env.BENCH_MODE) await p.selectOption('#mode', process.env.BENCH_MODE)
+      if (process.env.BENCH_CUTIE) await p.check('#cutie', {timeout:5000})
       await p.click('#make')
       await p.locator('#result:visible,#error:visible').first().waitFor()
       if (await p.isVisible('#error')) throw Error(await p.innerText('#error'))
       meta.totalMs = Date.now() - t
       meta.result = await p.innerText('#summary')
+      if (process.env.BENCH_CUTIE && !meta.result.includes('Cutie 精细抠图')) errors.push('Cutie fallback')
       meta.actual = await p.locator('#save').evaluate((el) => ({ ...el.dataset }))
       const [download] = await Promise.all([p.waitForEvent('download'), p.click('#save')])
       await download.saveAs(dir + '/top.gif')

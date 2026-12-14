@@ -285,7 +285,7 @@ export function paint(video, f, cam, plate, opt, repair) {
     dest.drawImage(sceneWindow(video, f.frame, cam, opt).canvas, 0, 0)
     return finish(dest, opt)
   }
-  if (f.externalMatte) fg.drawImage(f.externalMatte, 0, 0)
+  if (f.externalMatte) fg.drawImage(f.externalMatte, 0, 0, 512, 512)
   else if (f.stableMask) fg.drawImage(matte({ kind: 1 }, f.stableMask).canvas, 0, 0)
   else for (const d of f.selected) fg.drawImage(matte(d).canvas, 0, 0)
   fg.globalCompositeOperation = 'destination-out'

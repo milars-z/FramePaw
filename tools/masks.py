@@ -1,6 +1,7 @@
 """Pack the five authorized 5.1 clips + matched 5.2 outputs for offline inspection."""
 import json
 import shutil
+import sys
 from pathlib import Path
 from hashlib import sha256
 
@@ -8,7 +9,8 @@ import numpy as np
 from PIL import Image, ImageSequence
 
 root = Path(__file__).resolve().parents[1] / ".cache"
-dest = root / "masks52"
+browser = "--cutie-web" in sys.argv
+dest = root / ("masks53" if browser else "masks52")
 samples = [
     ("猫咪挤成一团", "A_male_cat_grooms_a_female_kitten_2021-08-25_August_25.webm",
      "ウィキ太郎 (Wiki Taro)", "zero/1.0", "留意下方的猫和右上角的柜门。旧版会吞掉小猫，随后带入背景。"),
@@ -44,7 +46,7 @@ def inspect(path, out):
 
 
 rows = []
-for n in [3, 1, 5, 2, 4]:
+for index, n in enumerate([3, 1, 5] if browser else [3, 1, 5, 2, 4], 1):
     title, source, author, license_id, note = samples[n-1]
     parent, bench = root/"compare51"/str(n), root/"vos"/str(n)
     path = dest / str(n)
@@ -57,8 +59,18 @@ for n in [3, 1, 5, 2, 4]:
     row = dict(n=n, title=title, source=source, author=author, license=license_id, note=note,
                start=float(meta["actual"]["begin"]), end=float(meta["actual"]["finish"]),
                hash=meta["hash"], webTime=round(current["totalMs"]/1000,1))
-    for key, gif in [("old",parent/"top.gif"),("web",root/"actual52"/str(n)/"top.gif"),
-                     ("sam",bench/"sam.gif"),("cutie",bench/"cutie.gif")]:
+    variants = {"old": parent/"top.gif", "web": root/"actual52"/str(n)/"top.gif",
+                "cutie": bench/"cutie.gif"}
+    if browser:
+        folder = root/"web53"/str(index)
+        detail = json.loads((folder/"summary.json").read_text(encoding="utf8"))
+        assert not detail["errors"] and detail["hash"] == current["hash"]
+        assert detail["actual"] == current["actual"] and "Cutie 精细抠图" in detail["result"]
+        row["fineTime"] = round(detail["totalMs"]/1000, 1)
+        variants["fine"] = folder/"top.gif"
+    else:
+        variants["sam"] = bench/"sam.gif"
+    for key, gif in variants.items():
         shutil.copyfile(gif,path/(key+".gif"))
         row[key] = inspect(gif,path/(key+".png"))
         assert row[key]["ms"] == row["old"]["ms"]

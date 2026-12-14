@@ -1,4 +1,4 @@
-import { readdirSync, copyFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readdirSync, copyFileSync, mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs'
 mkdirSync('dist', { recursive: true })
 const extras = ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']
 for (const f of extras) copyFileSync('node_modules/onnxruntime-web/dist/' + f, 'dist/' + f)
@@ -30,3 +30,13 @@ for (const f of [
   if (existsSync(f)) copyFileSync(f, 'dist/' + f.split('/').at(-1))
 }
 for (const f of readdirSync('src')) copyFileSync('src/' + f, 'dist/' + f)
+
+const graphs = ['cutie-image.onnx', 'cutie-write.onnx', 'cutie-read.onnx']
+const cutie = graphs.every((name) => existsSync('public/' + name))
+for (const name of [...graphs, 'cutie-license.txt']) {
+  const from = name.endsWith('.txt') ? 'docs/' : 'public/'
+  if (cutie) copyFileSync(from + name, 'dist/' + name)
+  else rmSync('dist/' + name, { force: true })
+}
+writeFileSync('dist/features.js', 'export const cutieAvailable = ' + cutie + '\n')
+console.log('Cutie Web:', cutie ? 'enabled' : 'not bundled')

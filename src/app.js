@@ -1,3 +1,4 @@
+import { cutieAvailable } from './features.js'
 import { trackLocal } from './engine.js'
 import { stabilize, holdIndex } from './temporal.js'
 import { maskRisk } from './foreground.js'
@@ -60,12 +61,18 @@ function release() {
   for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
   $('seek').value = 0
 }
+function fineOption() {
+  $('fine').hidden = !cutieAvailable || !!trackLocal || $('mode').value !== 'pet'
+}
+fineOption()
 function clear() {
   release()
   document.querySelector('details').open = false
   $('view').value = 'auto'
   $('occlusion').value = 'avoid'
   $('mode').value = 'pet'
+  $('cutie').checked = false
+  fineOption()
   $('format').value = 'auto'
   $('occlusion').disabled = false
   $('bg').value = 'clear'
@@ -478,6 +485,7 @@ $('useScene').onclick = () => {
   $('mode').dispatchEvent(new Event('change'))
 }
 $('mode').onchange = () => {
+  fineOption()
   $('occlusion').disabled = $('mode').value !== 'pet'
   update()
 }
@@ -522,11 +530,32 @@ function exportFrame(raw, guide, last) {
   }
   return { ...raw, detected: pets, selected, shot: guide.shot }
 }
+// Transfer one frame at a time. Do not keep a second video or a clip of full-size masks.
+async function propagate(f, seeds, n) {
+  const bitmap = await createImageBitmap(capture(video, f.frame).canvas)
+  if (n !== token) bitmap.close()
+  check(n)
+  return new Promise((resolve, reject) => {
+    rejectPending = reject
+    worker.onerror = (e) => reject(Error(e.message || 'Cutie 加载失败'))
+    worker.onmessage = ({ data }) => {
+      rejectPending = null
+      if (data.error) return reject(Error(data.error))
+      if (!data.count) {
+        data.matte.close()
+        return reject(Error('Cutie 未找到前景'))
+      }
+      resolve(data.matte)
+    }
+    worker.postMessage({ bitmap, frame: f.frame, seeds }, [bitmap])
+  })
+}
 $('make').onclick = async () => {
   pause()
   const n = token,
     opt = {
       style,
+      cutie: !$('fine').hidden && $('cutie').checked,
       bg: $('mode').value === 'framed' ? 'clear' : $('bg').value,
       caption: $('caption').value.trim(),
       fps: +$('fps').value,
@@ -615,6 +644,14 @@ $('make').onclick = async () => {
     const cams = camera(kept, plate || opt.mode === 'framed' ? 'group' : $('view').value, pin)
     if ($('hold').checked && pick?.dataset.kind) opt.hold = holdIndex(kept, Number(pick.dataset.peak))
     const pixels = []
+    let fine = opt.cutie,
+      fineNote = '',
+      tracked = new Set()
+    if (fine) {
+      worker?.terminate()
+      worker = null
+      progress(0.72, '正在加载 Cutie，首次需读取约 136 MiB…')
+    }
     for (let i = 0; i < kept.length; i++) {
       const f = kept[i],
         repair = repairs.get(f)
@@ -626,8 +663,40 @@ $('make').onclick = async () => {
       }
       await seek(f.t, n)
       check(n)
+      if (fine) {
+        try {
+          worker ??= new Worker('./cutie.js', { type: 'module' })
+          if (!i || f.shot !== kept[i - 1].shot) tracked.clear()
+          const reset = !tracked.size || f.selected.some((d) => !tracked.has(d.track))
+          const seeds = reset ? f.selected.map(({ x, y, w, h, mask }) => ({ x, y, w, h, mask })) : null
+          if (reset) tracked = new Set(f.selected.map((d) => d.track))
+          if (!tracked.size) throw Error('镜头首帧没有目标')
+          f.externalMatte = await propagate(f, seeds, n)
+          check(n)
+        } catch (e) {
+          check(n)
+          console.warn('Cutie', e)
+          worker?.terminate()
+          worker = null
+          rejectPending = null
+          // Never splice different segmentation methods in the middle of a shot.
+          fine = false
+          fineNote = ' · Cutie 未能完成，整段已改用标准抠图。'
+          pixels.length = 0
+          i = -1
+          progress(0.72, '切换为标准抠图…')
+          continue
+        }
+      }
       pixels.push(paint(video, f, cams[i], plate, opt, patch))
-      progress(0.72 + (0.26 * (i + 1)) / kept.length, '绘制贴纸　' + (i + 1) + ' / ' + kept.length)
+      if (fine) {
+        f.externalMatte.close()
+        delete f.externalMatte
+      }
+      progress(
+        0.72 + (0.26 * (i + 1)) / kept.length,
+        (fine ? 'Cutie 跟踪　' : '绘制贴纸　') + (i + 1) + ' / ' + kept.length,
+      )
     }
     text('action', apng ? '生成透明动态 PNG' : '生成循环 GIF')
     await new Promise((r) => setTimeout(r, 30))
@@ -668,7 +737,8 @@ $('make').onclick = async () => {
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
               : '') +
         occlusionNote +
-        (adjusted ? ' · 已调整 ' + adjusted + ' 帧突变轮廓。' : '') +
+        (fine ? ' · Cutie 精细抠图 ' + kept.length + ' 帧。' : fineNote) +
+        (!fine && adjusted ? ' · 已调整 ' + adjusted + ' 帧突变轮廓。' : '') +
         (opt.hold >= 0 ? ' · 峰值延长 0.12 秒。' : '') +
         (interaction
           ? ' · 场景交互保留 ' +
@@ -697,5 +767,5 @@ $('privacy').onclick = () =>
 $('about').onclick = () =>
   info(
     '样片与模型',
-    '三花猫来自 باسم 的 Calico kitten playing，按 CC BY-SA 4.0 改编。银灰猫来自 Tet 的 Moomin1，CC0。样片经过裁剪、静音和分屏。\n\n本地推理使用 RTMDet-Ins-tiny、RTMPose、Isa0 猫脸九点模型、OpenCV 猫脸级联与 ONNX Runtime Web。动图编码使用 gifenc。详见随附 NOTICE.txt。',
+    '三花猫来自 باسم 的 Calico kitten playing，按 CC BY-SA 4.0 改编。银灰猫来自 Tet 的 Moomin1，CC0。样片经过裁剪、静音和分屏。\n\n本地推理使用 RTMDet-Ins-tiny、RTMPose、Isa0 猫脸九点模型、OpenCV 猫脸级联与 ONNX Runtime Web。网页精细抠图使用可选的 Cutie 模型。动图编码使用 gifenc。详见随附 NOTICE.txt。',
   )

@@ -144,6 +144,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await shot('mobile')
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth))
+  assert(!requests.some(name => name.startsWith('cutie-')), 'ordinary exports loaded Cutie')
   assert.deepEqual(problems, [])
   console.log('GET only', Array.from(new Set(requests)))
 } finally {

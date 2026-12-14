@@ -51,6 +51,20 @@ button:hover,
 a:hover {
   color: var(--orange);
 }
+#fine {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  margin-bottom: 14px;
+  cursor: pointer;
+}
+#fine small {
+  display: block;
+  margin-top: 3px;
+  line-height: 1.45;
+  color: #605e68;
+}
 [hidden] {
   display: none !important;
 }

@@ -61,11 +61,10 @@ def sam_infer():
     return infer
 
 
-def cutie_infer():
+def cutie_model():
     from omegaconf import OmegaConf
     from cutie.model.cutie import CUTIE
     from cutie.model.utils import resnet
-    from cutie.inference.inference_core import InferenceCore
     weights = ROOT / "cutie-ready.pth"
     if not weights.exists():
         weights = ROOT / "cutie.pth"
@@ -81,6 +80,13 @@ def cutie_infer():
     with patch.object(resnet, "resnet18", offline(resnet.resnet18)), patch.object(resnet, "resnet50", offline(resnet.resnet50)):
         model = CUTIE(cfg).eval()
     model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True), strict=True)
+
+    return model, cfg
+
+
+def cutie_infer():
+    from cutie.inference.inference_core import InferenceCore
+    model, cfg = cutie_model()
 
     def infer(images, masks):
         processor = InferenceCore(model, cfg)
