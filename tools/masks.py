@@ -9,8 +9,9 @@ import numpy as np
 from PIL import Image, ImageSequence
 
 root = Path(__file__).resolve().parents[1] / ".cache"
+speed = "--speed" in sys.argv
 browser = "--cutie-web" in sys.argv
-dest = root / ("masks53" if browser else "masks52")
+dest = root / ("masks54" if speed else "masks53" if browser else "masks52")
 samples = [
     ("猫咪挤成一团", "A_male_cat_grooms_a_female_kitten_2021-08-25_August_25.webm",
      "ウィキ太郎 (Wiki Taro)", "zero/1.0", "留意下方的猫和右上角的柜门。旧版会吞掉小猫，随后带入背景。"),
@@ -61,7 +62,19 @@ for index, n in enumerate([3, 1, 5] if browser else [3, 1, 5, 2, 4], 1):
                hash=meta["hash"], webTime=round(current["totalMs"]/1000,1))
     variants = {"old": parent/"top.gif", "web": root/"actual52"/str(n)/"top.gif",
                 "cutie": bench/"cutie.gif"}
-    if browser:
+    if speed:
+        from quality import compare
+        versions = dict(old="cpu4-fp32", gpu="gpu-fp32", cpu="cpu8-int8-final", fast="gpu-int8-final")
+        variants = {key: root/"opt54"/folder/f"{n}.gif" for key, folder in versions.items()}
+        row["speed"] = {key: compare(folder, n) for key, folder in versions.items()}
+        row["note"] = {
+            1: "留意靠下的猫在贴近时能否保留轮廓。",
+            2: "对比右侧翻身动作和细尾巴。",
+            3: "留意犬耳、前爪和窝垫交界。",
+            4: "拖到第 2 帧检查人物蒙版有没有误扣猫身。真实靠近会让面积增长。",
+            5: "仔细看眼周和耳尖。前景稳定不等于眼睛保持静止。",
+        }[n]
+    elif browser:
         folder = root/"web53"/str(index)
         detail = json.loads((folder/"summary.json").read_text(encoding="utf8"))
         assert not detail["errors"] and detail["hash"] == current["hash"]
@@ -77,7 +90,7 @@ for index, n in enumerate([3, 1, 5] if browser else [3, 1, 5, 2, 4], 1):
         if key in ("cutie","sam"):
             row[key]["time"] = float((bench/key/"seconds.txt").read_text())
         print(n, key, row[key]["jump"], row[key]["bad"], row[key]["iou"])
-    if n==5:
+    if n==5 and not speed:
         shutil.copyfile(bench/"face.gif", path/"face.gif")
         face=inspect(bench/"face.gif", path/"face.png")
         assert sum(face["ms"]) == sum(row["web"]["ms"])+120

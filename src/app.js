@@ -1,4 +1,4 @@
-import { cutieAvailable } from './features.js'
+import { cutieAvailable, cutieMiB } from './features.js'
 import { trackLocal } from './engine.js'
 import { stabilize, holdIndex } from './temporal.js'
 import { maskRisk } from './foreground.js'
@@ -61,6 +61,7 @@ function release() {
   for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
   $('seek').value = 0
 }
+text('modelSize', cutieMiB)
 function fineOption() {
   $('fine').hidden = !cutieAvailable || !!trackLocal || $('mode').value !== 'pet'
 }
@@ -530,8 +531,18 @@ function exportFrame(raw, guide, last) {
   }
   return { ...raw, detected: pets, selected, shot: guide.shot }
 }
+async function preferGPU(count) {
+  // Short selections rarely recover shader startup cost. The tested Intel iGPU was slower than WASM.
+  if (count < 20 || !navigator.gpu) return false
+  try {
+    const adapter = await navigator.gpu.requestAdapter()
+    return adapter?.info?.vendor === 'nvidia' && !adapter.info.isFallbackAdapter
+  } catch {
+    return false
+  }
+}
 // Transfer one frame at a time. Do not keep a second video or a clip of full-size masks.
-async function propagate(f, seeds, n) {
+async function propagate(f, seeds, n, useGPU) {
   const bitmap = await createImageBitmap(capture(video, f.frame).canvas)
   if (n !== token) bitmap.close()
   check(n)
@@ -547,7 +558,7 @@ async function propagate(f, seeds, n) {
       }
       resolve(data.matte)
     }
-    worker.postMessage({ bitmap, frame: f.frame, seeds }, [bitmap])
+    worker.postMessage({ bitmap, frame: f.frame, seeds, useGPU }, [bitmap])
   })
 }
 $('make').onclick = async () => {
@@ -645,12 +656,15 @@ $('make').onclick = async () => {
     if ($('hold').checked && pick?.dataset.kind) opt.hold = holdIndex(kept, Number(pick.dataset.peak))
     const pixels = []
     let fine = opt.cutie,
+      gpu = false,
       fineNote = '',
       tracked = new Set()
     if (fine) {
       worker?.terminate()
       worker = null
-      progress(0.72, '正在加载 Cutie，首次需读取约 136 MiB…')
+      progress(0.72, '正在加载 Cutie，模型约 ' + cutieMiB + ' MiB…')
+      gpu = await preferGPU(kept.length)
+      check(n)
     }
     for (let i = 0; i < kept.length; i++) {
       const f = kept[i],
@@ -671,7 +685,7 @@ $('make').onclick = async () => {
           const seeds = reset ? f.selected.map(({ x, y, w, h, mask }) => ({ x, y, w, h, mask })) : null
           if (reset) tracked = new Set(f.selected.map((d) => d.track))
           if (!tracked.size) throw Error('镜头首帧没有目标')
-          f.externalMatte = await propagate(f, seeds, n)
+          f.externalMatte = await propagate(f, seeds, n, gpu)
           check(n)
         } catch (e) {
           check(n)
@@ -680,11 +694,17 @@ $('make').onclick = async () => {
           worker = null
           rejectPending = null
           // Never splice different segmentation methods in the middle of a shot.
-          fine = false
-          fineNote = ' · Cutie 未能完成，整段已改用标准抠图。'
+          tracked.clear()
+          if (gpu) {
+            gpu = false
+            fineNote = ' · WebGPU 不可用，整段由 CPU 重算。'
+          } else {
+            fine = false
+            fineNote = ' · Cutie 未能完成，整段已改用标准抠图。'
+          }
           pixels.length = 0
           i = -1
-          progress(0.72, '切换为标准抠图…')
+          progress(0.72, fine ? '切换到 CPU 重新跟踪…' : '切换为标准抠图…')
           continue
         }
       }
@@ -737,7 +757,8 @@ $('make').onclick = async () => {
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
               : '') +
         occlusionNote +
-        (fine ? ' · Cutie 精细抠图 ' + kept.length + ' 帧。' : fineNote) +
+        (fine ? ' · Cutie 精细抠图 ' + kept.length + ' 帧 · ' + (gpu ? 'WebGPU' : 'CPU') : '') +
+        fineNote +
         (!fine && adjusted ? ' · 已调整 ' + adjusted + ' 帧突变轮廓。' : '') +
         (opt.hold >= 0 ? ' · 峰值延长 0.12 秒。' : '') +
         (interaction

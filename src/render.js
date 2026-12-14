@@ -291,7 +291,7 @@ export function paint(video, f, cam, plate, opt, repair) {
   fg.globalCompositeOperation = 'destination-out'
   for (const d of f.objects)
     if (!d.kind && d.score > 0.38 && !competingMask(d, f.selected) && !f.duplicatePeople?.has(d))
-      fg.drawImage(matte(d).canvas, 0, 0)
+      fg.drawImage(matte(d, f.externalMatte && f.personEdges?.get(d)).canvas, 0, 0)
   if (f.interactionMask) {
     const map = canvas(64),
       image = map.createImageData(64, 64)

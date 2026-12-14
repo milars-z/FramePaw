@@ -8,7 +8,7 @@ const names = process.argv.slice(2)
 if (!names.length) throw Error('Pass paths to evaluation clips.')
 const dest = '.cache/' + (process.env.BENCH_DIR || 'evaluation')
 fs.mkdirSync(dest, { recursive: true })
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: 'chrome', headless: true,args:process.env.HIGH?['--force-high-performance-gpu']:[] })
 try {
   for (const [i, file] of names.entries()) {
     const dir = dest + '/' + (i + 1)
@@ -55,9 +55,11 @@ try {
       if (!meta.enabled) throw Error('No selection')
       if (process.env.BENCH_MODE) await p.selectOption('#mode', process.env.BENCH_MODE)
       if (process.env.BENCH_CUTIE) await p.check('#cutie', {timeout:5000})
+      const generate=Date.now()
       await p.click('#make')
       await p.locator('#result:visible,#error:visible').first().waitFor()
       if (await p.isVisible('#error')) throw Error(await p.innerText('#error'))
+      meta.generateMs = Date.now()-generate
       meta.totalMs = Date.now() - t
       meta.result = await p.innerText('#summary')
       if (process.env.BENCH_CUTIE && !meta.result.includes('Cutie 精细抠图')) errors.push('Cutie fallback')

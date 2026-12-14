@@ -18,7 +18,9 @@ const size = 512,
     22: '斑马',
     23: '长颈鹿',
   }
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1
+ort.env.wasm.numThreads = self.crossOriginIsolated
+  ? Math.min(8, Math.max(1, Math.floor((navigator.hardwareConcurrency || 4) / 2)))
+  : 1
 ort.env.wasm.wasmPaths = new URL('./', self.location.href).href
 const canvas = new OffscreenCanvas(size, size)
 const ctx = canvas.getContext('2d', { willReadFrequently: true })

@@ -93,6 +93,52 @@ function step(raw, prev, next, last, expected, limit, locked) {
   for (let i = 0; i < L; i++) result[i] = clamp((result[i] - 128) * 3 + 127, 0, 255)
   return result
 }
+// A weak person mask can suddenly grow over a pet. Keep the confirmed person
+// and remove only protrusions on pet pixels corroborated by both adjacent frames.
+function personEdges(before, f, after) {
+  if (
+    !before?.rgb ||
+    !after?.rgb ||
+    !f.rgb ||
+    f.shot !== before.shot ||
+    f.shot !== after.shot ||
+    f.t - before.t > 0.13 ||
+    after.t - f.t > 0.13
+  )
+    return
+  const sides = [before, after]
+  for (const h of f.objects || []) {
+    if (h.kind !== 0 || h.score <= 0.38 || h.score > 0.45 || !h.area) continue
+    const people = sides.map((side) =>
+      side.objects?.find((o) => {
+        if (o.kind !== 0 || o.score < 0.25 || !o.area || o.area > 0.8 * h.area) return false
+        let shared = 0
+        for (let i = 0; i < L; i++) if (h.mask[i] > 127 && o.mask[i] > 127) shared++
+        return shared > 0.75 * o.area && shared > 0.3 * h.area
+      }),
+    )
+    if (!people.every(Boolean)) continue
+    const safe = Uint8Array.from(h.mask)
+    for (const d of f.selected) {
+      if (!d.track || d.score < 0.45) continue
+      const pets = sides.map((side) => side.selected.find((p) => p.track === d.track && p.score >= 0.4))
+      if (!pets.every(Boolean)) continue
+      for (let k = 0; k < L; k++) {
+        if (!safe[k] || people.some((o) => o.mask[k] > 80) || pets.some((o) => o.mask[k] < 160))
+          continue
+        const j = k * 4
+        const similar = (side) =>
+          Math.abs(f.rgb[j] - side.rgb[j]) +
+            Math.abs(f.rgb[j + 1] - side.rgb[j + 1]) +
+            Math.abs(f.rgb[j + 2] - side.rgb[j + 2]) <
+          95
+        if (sides.every(similar)) safe[k] = 0
+      }
+    }
+    f.personEdges ??= new Map()
+    f.personEdges.set(h, safe)
+  }
+}
 // Only selected pets share this visible silhouette. Per-ID masks still drive the picker,
 // face anchors and tracking. Do not carry a mask through a cut or a true exit.
 export function stabilize(frames) {
@@ -135,6 +181,8 @@ export function stabilize(frames) {
     // masks can erase half the animal. Require the very same track on both sides.
     f.stableMask = raw[i]
     f.duplicatePeople = new Set()
+    f.personEdges = undefined
+    personEdges(prior, f, after)
     if (
       prior &&
       after &&

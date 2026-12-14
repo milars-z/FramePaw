@@ -163,9 +163,18 @@
   >
   <script>
     const rows = 'MASK_DATA'
+    const speed = !!rows[0].speed
+    if (speed) {
+      document.querySelector('header').textContent = 'FRAMEPAW ／ 5.4'
+      document.querySelector('h1').textContent = '同一段动作，压缩和加速后有何变化？'
+      document.querySelector('h1 + p').textContent = '5.3 原版与三种推理配置，统一 360 px、12 fps。拖动滑块同步逐帧对照，点击最大跳变定位原版变化最明显的一帧。'
+      document.querySelector('main + small').textContent = 'Wikimedia Commons 授权样片。裁短、静音、转码后制作透明贴纸，衍生文件沿用各自原片许可。跟踪计时含加载、首帧和传递，不含分析、绘制与 GIF 编码。每组仅测一次。'
+    }
     const fine = !!rows[0].fine
     if (fine) document.querySelector('header').textContent = 'FRAMEPAW ／ 5.3'
-    const names = fine
+    const names = speed
+      ? {old: '5.3 原版 · CPU', gpu: 'FP32 · WebGPU', cpu: '5.4 INT8 · CPU', fast: '5.4 INT8 · WebGPU'}
+      : fine
       ? {old: '5.1 旧版', web: '5.2 标准', cutie: 'Cutie 本机 Python', fine: 'Cutie 网页'}
       : { old: '5.1 旧版', web: '5.2 浏览器', sam: 'SAM 2.1 Tiny', cutie: 'Cutie' }
     for (const r of rows) {
@@ -218,7 +227,9 @@
         '" value="1" aria-label="同步查看帧"><b>循环中</b></div><div class="grid">' +
         cards +
         '</div><p>' +
-        (fine
+        (speed
+          ? '跟踪耗时　' + Object.keys(names).map(k => (r.speed[k].ms / 1000).toFixed(2)).join(' / ') + ' 秒　·　新版 WebGPU 与原版的原始前景平均重合率 ' + (100 * r.speed.fast.mean).toFixed(2) + '%。独显跟踪 ' + (r.speed.old.ms / r.speed.fast.ms).toFixed(2) + ' 倍，节省 ' + ((r.speed.old.ms - r.speed.fast.ms) / 1000).toFixed(2)
+          : fine
           ? '网页总耗时　标准 ' + r.webTime + ' 秒　·　Cutie 网页 ' + r.fineTime
           : '跟踪耗时　SAM 2.1 ' + r.sam.time + ' 秒　·　Cutie ' + r.cutie.time) +
         ' 秒</p><details><summary>查看原片与授权</summary><video controls playsinline muted preload="metadata" src="' +
@@ -232,7 +243,7 @@
         '">CC ' +
         r.license.toUpperCase() +
         '</a></details>'
-      if (r.n === 5)
+      if (!speed && r.n === 5)
         el.innerHTML +=
           '<h2>眼神特写</h2><div class="face"><figure><div><img src="5/web.gif" alt="自动取景"></div>完整动作</figure><figure><div><img src="5/face.gif" alt="稳定特写"></div>稳定特写 · 峰值多停 0.12 秒</figure></div>'
       document.querySelector('main').append(el)

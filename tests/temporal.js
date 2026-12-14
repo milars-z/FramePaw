@@ -66,3 +66,27 @@ test('editor clips an isolated expansion without changing raw observations', () 
   assert.equal(preview(frames, 1 / 12).pets[0].mask.filter((v) => v > 127).length, 144)
   assert.equal(frames[1].pets[0].mask.filter((v) => v > 127).length, 396)
 })
+
+test('an uncertain human extension is clipped only when the same pet is confirmed on both sides', () => {
+  const frames = [frame(0), frame(1), frame(2)]
+  for (const [i, f] of frames.entries()) {
+    f.selected[0].score = 0.61
+    f.rgb = new Uint8Array(4096 * 4)
+    const h = frame(i, i === 1 ? 16 : 8, 1, 10).selected[0]
+    f.objects = [{ ...h, kind: 0, score: i === 1 ? 0.4 : 0.34 }]
+  }
+  const f = frames[1],
+    h = f.objects[0]
+  stabilize(frames)
+  const corrected = f.personEdges.get(h)
+  assert.equal(corrected[20 * 64 + 14], 255)
+  assert.equal(corrected[20 * 64 + 22], 0)
+  assert.equal(h.mask[20 * 64 + 22], 255)
+  frames[2].shot = 2
+  stabilize(frames)
+  assert.equal(f.personEdges, undefined)
+  frames[2].shot = 1
+  h.score = 0.8
+  stabilize(frames)
+  assert.equal(f.personEdges, undefined)
+})

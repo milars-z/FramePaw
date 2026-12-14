@@ -1,7 +1,13 @@
 // One worker per export. Memory belongs to one continuous shot only.
-import * as ort from './ort.wasm.min.mjs'
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1
-ort.env.wasm.wasmPaths = new URL('./', self.location.href).href
+import { cutiePack } from './features.js'
+let ort, gpu
+async function init(useGPU) {
+  gpu = useGPU
+  ort = gpu ? await import('./ort.webgpu.min.mjs') : await import('./ort.wasm.min.mjs')
+  const threads = Math.max(1, Math.floor((navigator.hardwareConcurrency || 4) / 2))
+  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(gpu ? 4 : 8, threads) : 1
+  ort.env.wasm.wasmPaths = new URL('./', self.location.href).href
+}
 const size = 384,
   area = size * size,
   tokens = (size / 16) ** 2
@@ -9,7 +15,12 @@ const canvas = new OffscreenCanvas(size, size)
 const ctx = canvas.getContext('2d', { willReadFrequently: true })
 const tensor = (data, ...dims) => new ort.Tensor('float32', data, [1, ...dims])
 const load = (name) =>
-  ort.InferenceSession.create('./cutie-' + name + '.onnx', { executionProviders: ['wasm'] })
+  ort.InferenceSession.create(
+    './cutie-' + (cutiePack === 'fp32' ? '' : cutiePack + '-') + name + '.onnx',
+    {
+      executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'],
+    },
+  )
 let encoder, decoder, writer, sensory, active, mask, bank, memory, step
 
 function reset(seeds) {
@@ -53,11 +64,13 @@ function join(name, channels) {
   return tensor(dst, channels, length)
 }
 
-async function track({ bitmap, seeds, frame }) {
+async function track({ bitmap, seeds, frame, useGPU }) {
   if (!encoder) {
+    await init(useGPU)
     encoder = await load('image')
     writer = await load('write')
     decoder = await load('read')
+    if (gpu && !ort.env.webgpu.device) throw Error('WebGPU 不可用')
   }
   if (seeds) reset(seeds)
   ctx.clearRect(0, 0, size, size)

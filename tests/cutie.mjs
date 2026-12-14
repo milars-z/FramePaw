@@ -3,13 +3,18 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 
 const url = process.env.FRAMEPAW_URL || 'http://127.0.0.1:8768/'
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({
+  channel: 'chrome',
+  headless: true,
+  args: process.env.HIGH ? ['--force-high-performance-gpu'] : [],
+})
 try {
   const p = await browser.newPage()
   p.setDefaultTimeout(120000)
   const errors = [],
     graphs = new Set()
-  let block = false
+  let block = false,
+    gpuFailure = false
   p.on('pageerror', (e) => errors.push(e.message))
   await p.route('**/*', (r) => {
     const req = r.request()
@@ -18,6 +23,7 @@ try {
       return r.abort()
     }
     const file = req.url().slice(url.length)
+    if (gpuFailure && file === 'ort.webgpu.min.mjs') return r.fulfill({ status: 404, body: 'missing' })
     if (file.startsWith('cutie-')) {
       graphs.add(file)
       if (block) return r.fulfill({ status: 404, body: 'missing' })
@@ -25,8 +31,9 @@ try {
     return r.continue()
   })
   await p.goto(url)
-  for (const task of ['cancel', 'missing', 'success']) {
+  for (const task of process.env.HIGH ? ['gpuFailure', 'success'] : ['cancel', 'missing', 'success']) {
     graphs.clear()
+    gpuFailure = task === 'gpuFailure'
     block = task === 'missing'
     await p.setInputFiles('#file', 'public/solo.mp4')
     await p.waitForSelector('#editor')
@@ -46,6 +53,8 @@ try {
       await p.waitForSelector('#result')
       const summary = await p.innerText('#summary')
       assert(summary.includes(block ? '整段已改用标准抠图' : 'Cutie 精细抠图'), summary)
+      if (gpuFailure) assert(summary.includes('整段由 CPU 重算'), summary)
+      if (process.env.HIGH && task === 'success') assert(summary.includes('帧 · WebGPU'), summary)
       assert.equal(graphs.size, block ? 1 : 3)
       await p.click('#again')
     }
