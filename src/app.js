@@ -1,6 +1,7 @@
 import { track, clips, nearest, color, match, preview } from './tracks.js'
 import { recoverShortGaps } from './continuity.js'
-import { overlay, camera, capture, background, paint, encode } from './render.js'
+import { scanOcclusion, chooseOcclusionPlan } from './occlusion.js'
+import { overlay, camera, capture, captureOcclusionGrid, background, paint, encode } from './render.js'
 const $ = (id) => document.getElementById(id),
   video = $('video'),
   mask = $('mask'),
@@ -51,6 +52,7 @@ function clear() {
   release()
   document.querySelector('details').open = false
   $('view').value = 'auto'
+  $('occlusion').value = 'avoid'
   $('bg').value = 'clear'
   $('sensitive').checked = false
   if (output) URL.revokeObjectURL(output)
@@ -403,6 +405,7 @@ $('make').onclick = async () => {
       size: +$('size').value,
       q: +$('q').value,
       bounce: $('bounce').checked,
+      occlusion: $('occlusion').value,
     }
   const start = from(),
     count = Math.max(2, Math.round((to() - start) * opt.fps)),
@@ -420,6 +423,7 @@ $('make').onclick = async () => {
       else await seek(t, n)
       check(n)
       const f = exportFrame(raw, guide, work.at(-1))
+      if (opt.occlusion !== 'keep' && f.selected.length === 1) f.rgb = captureOcclusionGrid(video, f.frame)
       work.push(f)
       if (opt.bg === 'still' && i % Math.ceil(count / 9) === 0)
         samples.push({ img: capture(video, f.frame), objects: f.objects })
@@ -427,17 +431,30 @@ $('make').onclick = async () => {
     }
     const plate = samples.length ? background(samples, work[0].frame) : null
     const recovered = recoverShortGaps(work)
+    const hits = opt.occlusion === 'keep' ? [] : scanOcclusion(work)
+    const plan = chooseOcclusionPlan(work, hits, opt.occlusion)
+    const kept = plan.frames
+    const repairs = new Map(plan.repairs.map(p => [work[p.index], p]))
+    const occlusionNote = plan.trimmed ? ' · 已避开片段边缘的疑似遮挡。'
+      : plan.repairs.length ? ' · 已邻帧修补 ' + plan.repairs.length + ' 帧。'
+      : hits.length ? ' · 有疑似遮挡未处理，保留了动作。' : ''
     let gaps = 0
-    for (const f of work) if (!f.selected.length) gaps++
-    if (gaps > count * 0.45) throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
-    const cams = camera(work, plate ? 'group' : $('view').value, pin)
+    for (const f of kept) if (!f.selected.length) gaps++
+    if (gaps > kept.length * 0.45) throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
+    const cams = camera(kept, plate ? 'group' : $('view').value, pin)
     const pixels = []
-    for (let i = 0; i < count; i++) {
-      const f = work[i]
+    for (let i = 0; i < kept.length; i++) {
+      const f = kept[i], repair = repairs.get(f)
+      let patch
+      if (repair) {
+        await seek(repair.donor.t, n)
+        check(n)
+        patch = {...repair, image:capture(video, repair.donor.frame).canvas}
+      }
       await seek(f.t, n)
       check(n)
-      pixels.push(paint(video, f, cams[i], plate, opt))
-      progress(0.72 + (0.26 * (i + 1)) / count, '绘制贴纸　' + (i + 1) + ' / ' + count)
+      pixels.push(paint(video, f, cams[i], plate, opt, patch))
+      progress(0.72 + (0.26 * (i + 1)) / kept.length, '绘制贴纸　' + (i + 1) + ' / ' + kept.length)
     }
     text('action', '生成循环 GIF')
     await new Promise((r) => setTimeout(r, 30))
@@ -461,7 +478,7 @@ $('make').onclick = async () => {
             ? ' · 有 ' + gaps + ' 帧未检出所选宠物，请检查效果。'
             : recovered
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
-              : ''),
+              : '') + occlusionNote,
     )
     screen('result')
   } catch (e) {

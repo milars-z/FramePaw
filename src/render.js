@@ -63,6 +63,11 @@ export function capture(video, frame) {
   c.drawImage(video, frame.x, frame.y, frame.w, frame.h)
   return c
 }
+export function captureOcclusionGrid(video, frame) {
+  const c = canvas(64)
+  c.drawImage(video, frame.x/8, frame.y/8, frame.w/8, frame.h/8)
+  return c.getImageData(0,0,64,64).data
+}
 // Build one stationary plate from clean observations. Diffuse neighbouring colours into unseen areas.
 export function background(samples, frame) {
   const n = 128,
@@ -192,7 +197,7 @@ function stylize(ctx, opt) {
   }
   return result
 }
-export function paint(video, f, cam, plate, opt) {
+export function paint(video, f, cam, plate, opt, repair) {
   const s = opt.size,
     dest = canvas(s),
     fg = canvas(512),
@@ -204,6 +209,17 @@ export function paint(video, f, cam, plate, opt) {
   for (const d of f.objects) if (!d.kind && d.score > 0.38) fg.drawImage(matte(d).canvas, 0, 0)
   fg.globalCompositeOperation = 'source-in'
   fg.drawImage(capture(video, f.frame).canvas, 0, 0)
+  if (repair) {
+    const matte = canvas(64), image = matte.createImageData(64,64)
+    for(let k=0;k<4096;k++) image.data[4*k+3]=repair.alpha[k]
+    matte.putImageData(image,0,0)
+    const patch=canvas(512)
+    patch.drawImage(repair.image,repair.dx*8,repair.dy*8)
+    patch.globalCompositeOperation='destination-in'
+    patch.drawImage(matte.canvas,0,0,512,512)
+    fg.globalCompositeOperation='source-over'
+    fg.drawImage(patch.canvas,0,0)
+  }
   dest.drawImage(fg.canvas, left, top, size, size, 0, 0, s, s)
   const layer = stylize(dest, opt)
   dest.clearRect(0, 0, s, s)

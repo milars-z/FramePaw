@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="referrer" content="no-referrer" />
     <link rel="icon" href="./paw.svg" />
     <title>帧爪 FramePaw · 宠物 GIF 工作室</title>
@@ -117,6 +118,11 @@
             />
             <details>
               <summary>更多设置</summary>
+              <label class="field">遮挡处理<select id="occlusion">
+                <option value="avoid">避开片段首尾遮挡（默认）</option>
+                <option value="keep">保留原动作，不修补</option>
+                <option value="repair">邻帧修补短遮挡（试验）</option>
+              </select></label>
               <div class="line">
                 <label>从 <input type="number" id="from" min="0" step=".01" /> 秒</label
                 ><label>到 <input type="number" id="to" min=".4" step=".01" /> 秒</label>
