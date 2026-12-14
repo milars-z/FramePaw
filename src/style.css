@@ -392,6 +392,10 @@ select {
 #clips button {
   font-size: 13px;
 }
+#reason {display:block;color:#963f24;font-size:14px;margin-top:14px}
+#clips details {flex-basis:100%;margin:0;padding-top:8px}
+#clips details button {display:inline-flex;margin:6px 6px 0 0}
+#clips details summary {font-size:13px}
 #styles button {
   flex: 1;
   padding: 10px 4px;

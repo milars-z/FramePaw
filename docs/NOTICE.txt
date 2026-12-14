@@ -1,4 +1,4 @@
-FramePaw Web 4
+FramePaw Web 5
 FramePaw code is distributed under the Apache License 2.0 in LICENSE.
 The following software, media and weights retain their respective terms.
 
@@ -30,3 +30,33 @@ ONNX Runtime Web 1.22.0, Microsoft. See ort-license.txt and ort-third-party.txt.
 https://github.com/microsoft/onnxruntime/tree/v1.22.0
 gifenc 1.0.3 by Matt DesLauriers, MIT. See gifenc-license.txt in dist.
 https://github.com/mattdesl/gifenc
+
+RTMPose-m AP-10K by OpenMMLab, ONNX export by mlboydaisuke via litert-community.
+Distributed under Apache-2.0 as stated in the pinned model card.
+https://huggingface.co/mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO/tree/07f3d5e0bea7d1d940a428247f6724c7faea7f83
+https://github.com/open-mmlab/mmpose
+
+Cat landmark model by Isa0, marked MIT on the model card.
+https://huggingface.co/Isa0/cat-detection/tree/df0b32f90bc93e68b2fa2da6596885b54bf11ec7
+FramePaw repacks the external data and graph as one file. Credit to Isa0 and
+BXYMartin. The model's developers retain their rights.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

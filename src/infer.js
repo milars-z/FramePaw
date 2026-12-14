@@ -1,5 +1,6 @@
 import * as ort from './ort.wasm.min.mjs'
 import { catFace } from './face.js'
+import { analyseFace } from './landmarks.js'
 import { overlap, describe } from './tracks.js'
 const size = 512,
   N = size / 8,
@@ -191,7 +192,26 @@ async function inspect(bitmap, checkFace) {
 }
 self.onmessage = async ({ data }) => {
   try {
-    self.postMessage(await inspect(data.bitmap, data.face))
+    // The mirrored retry mutates the detection canvas. Always measure on the original.
+    const original = data.face ? new OffscreenCanvas(512, 512) : null
+    const raw = original?.getContext('2d', { willReadFrequently: true })
+    if (raw) {
+      const scale = 512 / Math.max(data.bitmap.width, data.bitmap.height)
+      const w = Math.round(data.bitmap.width * scale),
+        h = Math.round(data.bitmap.height * scale)
+      raw.drawImage(data.bitmap, (512 - w) >> 1, (512 - h) >> 1, w, h)
+    }
+    const frame = await inspect(data.bitmap, data.face)
+    if (raw) {
+      const rgb = raw.getImageData(0, 0, 512, 512).data
+      const pets = frame.objects.filter(
+        (d) => [15, 16].includes(d.kind) && d.score >= 0.21 && Math.min(d.w, d.h) >= 35,
+      )
+      for (const d of pets.sort((a, b) => b.area * b.score - a.area * a.score).slice(0, 3)) {
+        await analyseFace(original, rgb, d)
+      }
+    }
+    self.postMessage(frame)
   } catch (e) {
     self.postMessage({ error: String(e.message || e) })
   }

@@ -1,6 +1,7 @@
 import { sceneInteraction } from './interaction.js'
 import { encodeAPNG } from './apng.js'
-import { track, clips, nearest, color, match, preview } from './tracks.js'
+import { track, nearest, color, match, preview } from './tracks.js'
+import { highlights, refineMidframe } from './highlights.js'
 import { recoverShortGaps } from './continuity.js'
 import { scanOcclusion, chooseOcclusionPlan } from './occlusion.js'
 import { overlay, camera, capture, captureOcclusionGrid, background, paint, encode } from './render.js'
@@ -46,7 +47,8 @@ function release() {
   ids.clear()
   mask.width = 1
   mask.height = 1
-  for (const k of ['targets', 'clips', 'hint', 'clock', 'duration']) $(k).replaceChildren()
+  for (const k of ['targets', 'clips', 'hint', 'clock', 'duration', 'reason']) $(k).replaceChildren()
+  $('points').checked = false
   for (const k of ['file', 'caption', 'from', 'to']) $(k).value = ''
   $('seek').value = 0
 }
@@ -62,6 +64,8 @@ function clear() {
   $('sensitive').checked = false
   if (output) URL.revokeObjectURL(output)
   output = null
+  delete $('save').dataset.begin
+  delete $('save').dataset.finish
   $('gif').removeAttribute('src')
   $('save').removeAttribute('href')
   text('summary', '')
@@ -132,7 +136,7 @@ async function open(input) {
   clear()
   const n = token
   screen('busy')
-  text('action', '正在找宠物和动作')
+  text('action', '正在找表情和互动')
   progress(0, '在浏览器内准备模型…')
   try {
     const blob = typeof input === 'string' ? await (await fetch('./' + input + '.mp4')).blob() : input
@@ -146,8 +150,16 @@ async function open(input) {
     worker = new Worker('./infer.js', { type: 'module' })
     const count = Math.ceil(d * 4)
     for (let i = 0; i < count; i++) {
+      const prev = frames.at(-1)
+      let mid
+      if (prev?.objects.some((d) => d.signal)) {
+        await seek(i / 4 - 0.125, n)
+        check(n)
+        mid = capture(video, prev.frame).getImageData(0, 0, 512, 512).data
+      }
       const f = await detect(i / 4, n, true)
       check(n)
+      if (mid) refineMidframe(prev, f, mid)
       frames.push(f)
       progress((i + 1) / count, '查找动作　' + (i + 1) + ' / ' + count + '　·　原片留在此标签页')
     }
@@ -196,8 +208,10 @@ function analyse() {
     $('sensitive').checked = true
     return analyse()
   }
-  const cuts = clips(frames, video.duration)
+  const { top, rest } = highlights(frames, video.duration)
+  const cuts = [...top, ...rest]
   $('clips').replaceChildren()
+  $('reason').replaceChildren()
   if (!cuts.length) {
     $('from').value = '0'
     $('to').value = '0'
@@ -205,11 +219,19 @@ function analyse() {
     text('hint', '没有找到足够长的连续动作。可在更多设置中手动选择片段。')
     return
   }
+  const more = document.createElement('details')
+  const summary = document.createElement('summary')
+  summary.textContent = '查看完整动作（' + rest.length + '）'
+  more.append(summary)
   cuts.forEach((c, i) => {
     const b = document.createElement('button')
+    b.dataset.start = c.start.toFixed(2)
+    b.dataset.end = c.end.toFixed(2)
+    b.dataset.peak = c.peak.toFixed(3)
+    b.dataset.label = c.reason || '完整动作'
     b.textContent =
       (i === 0 ? '★ ' : '') +
-      (c.close ? '靠近' : c.multi ? '同框' : c.faces ? '神态' : '动作') +
+      (c.reason || (c.close ? '靠近' : c.multi ? '同框' : c.faces ? '神态' : '动作')) +
       '　' +
       c.start.toFixed(1) +
       '–' +
@@ -219,13 +241,21 @@ function analyse() {
       pause()
       $('from').value = c.start.toFixed(2)
       $('to').value = c.end.toFixed(2)
-      for (const el of $('clips').children) el.classList.toggle('on', el === b)
+      for (const el of $('clips').querySelectorAll('button')) el.classList.toggle('on', el === b)
+      const explain = [b.dataset.label]
+      if (c.pairScore > 0.38 && c.reason?.endsWith('变化')) explain.push('双宠互动')
+      text(
+        'reason',
+        (i === 0 ? '首选' : '选段') + ' · ' + c.peak.toFixed(2) + ' 秒　' + explain.join('、'),
+      )
       video.currentTime = c.peak
       targets()
     }
-    $('clips').append(b)
+    if (i < top.length) $('clips').append(b)
+    else more.append(b)
   })
-  $('clips').firstElementChild.click()
+  if (rest.length) $('clips').append(more)
+  $('clips').querySelector('button').click()
 }
 $('sensitive').onchange = analyse
 function targets() {
@@ -284,22 +314,26 @@ function update() {
   const hasFace = selected.some((a) => a.face)
   const multi = ids.size > 1,
     still = $('bg').value === 'still'
-  $('view').disabled = multi || still
+  const framed = $('mode').value === 'framed'
+  $('view').disabled = multi || still || framed
+  $('bg').disabled = framed
   text(
     'hint',
     !ids.size
       ? '请点选一个目标。漏检时请试试更多设置中的灵敏识别。'
       : d > 10 || d < 0.3999
         ? '请在更多设置中选择 0.4–10 秒。'
-        : still
-          ? '背景只计算一次。静止原景会模糊填补被挡住的位置，仍可能留下人影。'
-          : multi
-            ? '固定机位保留相对位置。点彩色标签可单选，点脸部可设特写。'
-            : pin
-              ? '已手动指定脸部位置。切换镜头可取消。'
-              : hasFace
-                ? '检测到猫脸。点画面可重新指定特写位置。'
-                : '点宠物脸部设置特写中心，或保留完整动作。',
+        : framed
+          ? '固定取景，保留窗口里的所有画面，包括人物和未选中的宠物。请先检查隐私。'
+          : still
+            ? '背景只计算一次。静止原景会模糊填补被挡住的位置，仍可能留下人影。'
+            : multi
+              ? '固定机位保留相对位置。点彩色标签可单选，点脸部可设特写。'
+              : pin
+                ? '已手动指定脸部位置。切换镜头可取消。'
+                : hasFace
+                  ? '已定位面部。点脸可以指定特写位置。'
+                  : '点宠物脸部设置特写中心，或保留完整动作。',
   )
   draw()
 }
@@ -309,7 +343,36 @@ function draw() {
   $('seek').value = t
   text('clock', t.toFixed(2) + 's')
   ctx.clearRect(0, 0, mask.width, mask.height)
-  if ($('show').checked) overlay(ctx, preview(frames, t), ids)
+  const current = preview(frames, t)
+  if ($('show').checked) overlay(ctx, current, ids)
+  if ($('points').checked) {
+    for (const a of current.pets) {
+      if (!ids.has(a.track)) continue
+      const p = a.signal?.points
+      if (!p) continue
+      for (const [point, fill] of [
+        [p.l, '#69f7cf'],
+        [p.r, '#69f7cf'],
+        [p.mouth, '#ff8195'],
+        ...p.ears.map((e) => [e, '#ffdc59']),
+      ]) {
+        if (!point) continue
+        ctx.beginPath()
+        ctx.arc(
+          point.x - current.frame.x + (a.dx || 0),
+          point.y - current.frame.y + (a.dy || 0),
+          3.2,
+          0,
+          2 * Math.PI,
+        )
+        ctx.fillStyle = fill
+        ctx.strokeStyle = '#302937'
+        ctx.lineWidth = 1.3
+        ctx.fill()
+        ctx.stroke()
+      }
+    }
+  }
 }
 mask.onclick = (e) => {
   const r = mask.getBoundingClientRect(),
@@ -352,14 +415,17 @@ $('seek').oninput = () => {
 }
 video.onseeked = draw
 $('show').onchange = draw
+$('points').onchange = draw
 for (const k of ['from', 'to'])
   $(k).onchange = () => {
     pause()
+    text('reason', '自选片段')
+    for (const b of $('clips').querySelectorAll('button')) b.classList.remove('on')
     video.currentTime = from()
     targets()
   }
 $('mode').onchange = () => {
-  $('occlusion').disabled = $('mode').value === 'interaction'
+  $('occlusion').disabled = $('mode').value !== 'pet'
   update()
 }
 $('view').onchange = () => {
@@ -408,7 +474,7 @@ $('make').onclick = async () => {
   const n = token,
     opt = {
       style,
-      bg: $('bg').value,
+      bg: $('mode').value === 'framed' ? 'clear' : $('bg').value,
       caption: $('caption').value.trim(),
       fps: +$('fps').value,
       size: +$('size').value,
@@ -416,10 +482,13 @@ $('make').onclick = async () => {
       bounce: $('bounce').checked,
       mode: $('mode').value,
       format: $('format').value,
-      occlusion: $('mode').value === 'interaction' ? 'keep' : $('occlusion').value,
+      occlusion: $('mode').value !== 'pet' ? 'keep' : $('occlusion').value,
     }
   const apng = opt.format === 'apng' || (opt.format === 'auto' && opt.mode === 'interaction')
-  if (apng) { opt.fps = Math.min(opt.fps,15); opt.size = Math.min(opt.size,360) }
+  if (apng) {
+    opt.fps = Math.min(opt.fps, 15)
+    opt.size = Math.min(opt.size, 360)
+  }
   const start = from(),
     count = Math.max(2, Math.round((to() - start) * opt.fps)),
     samples = [],
@@ -436,7 +505,7 @@ $('make').onclick = async () => {
       else await seek(t, n)
       check(n)
       const f = exportFrame(raw, guide, work.at(-1))
-      if (opt.mode === 'interaction' || opt.occlusion !== 'keep' && f.selected.length === 1)
+      if (opt.mode === 'interaction' || (opt.occlusion !== 'keep' && f.selected.length === 1))
         f.rgb = captureOcclusionGrid(video, f.frame)
       work.push(f)
       if (opt.bg === 'still' && i % Math.ceil(count / 9) === 0)
@@ -445,26 +514,48 @@ $('make').onclick = async () => {
     }
     const plate = samples.length ? background(samples, work[0].frame) : null
     const recovered = recoverShortGaps(work)
-    const interaction = opt.mode === 'interaction' ? sceneInteraction(work,ids) : null
+    const interaction = opt.mode === 'interaction' ? sceneInteraction(work, ids) : null
     const hits = opt.occlusion === 'keep' ? [] : scanOcclusion(work)
-    const plan = chooseOcclusionPlan(work, hits, opt.occlusion)
-    const kept = plan.frames
-    const repairs = new Map(plan.repairs.map(p => [work[p.index], p]))
-    const occlusionNote = plan.trimmed ? ' · 已避开片段边缘的疑似遮挡。'
-      : plan.repairs.length ? ' · 已邻帧修补 ' + plan.repairs.length + ' 帧。'
-      : hits.length ? ' · 有疑似遮挡未处理，保留了动作。' : ''
+    let plan = chooseOcclusionPlan(work, hits, opt.occlusion)
+    const pick = $('clips').querySelector('button.on')
+    // A trim intended to hide an occluder must never discard the picked reaction.
+    if (pick && plan.trimmed) {
+      const peak = Number(pick.dataset.peak)
+      if (peak < plan.frames[0].t || peak >= plan.frames.at(-1).t + 1 / opt.fps)
+        plan = chooseOcclusionPlan(work, hits, 'keep')
+    }
+    const kept = plan.frames.slice()
+    // Never introduce a blank flash at the loop seam if the detector lost all subjects.
+    if (opt.mode === 'pet' && opt.occlusion === 'avoid') {
+      while (kept.length > 2 && !kept[0].selected.length) kept.shift()
+      while (kept.length > 2 && !kept.at(-1).selected.length) kept.pop()
+    }
+    const repairs = new Map(plan.repairs.map((p) => [work[p.index], p]))
+    const occlusionNote =
+      kept.length < plan.frames.length
+        ? ' · 已去除首尾漏检帧。'
+        : plan.trimmed
+          ? ' · 已避开片段边缘的疑似遮挡。'
+          : plan.repairs.length
+            ? ' · 已邻帧修补 ' + plan.repairs.length + ' 帧。'
+            : hits.length
+              ? ' · 有疑似遮挡未处理，保留了动作。'
+              : ''
     let gaps = 0
     for (const f of kept) if (!f.selected.length) gaps++
-    if (gaps > kept.length * 0.45) throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
-    const cams = camera(kept, plate ? 'group' : $('view').value, pin)
+    if (opt.mode === 'framed') gaps = 0
+    if (gaps > kept.length * 0.45)
+      throw Error('选中的宠物在这段出镜时间太短。请缩短选段，或尝试灵敏识别。')
+    const cams = camera(kept, plate || opt.mode === 'framed' ? 'group' : $('view').value, pin)
     const pixels = []
     for (let i = 0; i < kept.length; i++) {
-      const f = kept[i], repair = repairs.get(f)
+      const f = kept[i],
+        repair = repairs.get(f)
       let patch
       if (repair) {
         await seek(repair.donor.t, n)
         check(n)
-        patch = {...repair, image:capture(video, repair.donor.frame).canvas}
+        patch = { ...repair, image: capture(video, repair.donor.frame).canvas }
       }
       await seek(f.t, n)
       check(n)
@@ -474,17 +565,25 @@ $('make').onclick = async () => {
     text('action', apng ? '生成透明动态 PNG' : '生成循环 GIF')
     await new Promise((r) => setTimeout(r, 30))
     check(n)
-    const result = apng && typeof CompressionStream === 'function'
-      ? await encodeAPNG(pixels,opt,()=>check(n),(i,total)=>progress(.98+.02*i/total,'编码 '+i+' / '+total))
-      : encode(pixels, opt)
+    const result =
+      apng && typeof CompressionStream === 'function'
+        ? await encodeAPNG(
+            pixels,
+            opt,
+            () => check(n),
+            (i, total) => progress(0.98 + (0.02 * i) / total, '编码 ' + i + ' / ' + total),
+          )
+        : encode(pixels, opt)
     const usePNG = result.blob.type === 'image/png'
     check(n)
     release()
     output = URL.createObjectURL(result.blob)
     $('gif').src = output
     $('save').href = output
+    $('save').dataset.begin = kept[0].t.toFixed(3)
+    $('save').dataset.finish = (kept.at(-1).t + work[1].t - work[0].t).toFixed(3)
     $('save').download = usePNG ? 'framepaw.png' : 'framepaw.gif'
-    text('save',usePNG ? '下载动态 PNG' : '下载 GIF')
+    text('save', usePNG ? '下载动态 PNG' : '下载 GIF')
     text(
       'summary',
       result.count +
@@ -499,10 +598,15 @@ $('make').onclick = async () => {
             ? ' · 有 ' + gaps + ' 帧未检出所选宠物，请检查效果。'
             : recovered
               ? ' · 已补齐短暂漏检 ' + recovered + ' 个目标帧。'
-              : '') + occlusionNote + (interaction
-                ? ' · 场景交互保留 ' + interaction.interactions + ' 帧遮挡物' +
-                  (interaction.recovered ? '，续接宠物 ' + interaction.recovered + ' 帧。' : '。')
-                : '') + (apng && !usePNG ? ' · 此浏览器已改为 GIF。' : ''),
+              : '') +
+        occlusionNote +
+        (interaction
+          ? ' · 场景交互保留 ' +
+            interaction.interactions +
+            ' 帧遮挡物' +
+            (interaction.recovered ? '，续接宠物 ' + interaction.recovered + ' 帧。' : '。')
+          : '') +
+        (apng && !usePNG ? ' · 此浏览器已改为 GIF。' : ''),
     )
     screen('result')
   } catch (e) {
@@ -523,5 +627,5 @@ $('privacy').onclick = () =>
 $('about').onclick = () =>
   info(
     '样片与模型',
-    '三花猫来自 باسم 的 Calico kitten playing，按 CC BY-SA 4.0 改编。银灰猫来自 Tet 的 Moomin1，CC0。样片经过裁剪、静音和分屏。\n\n本地推理使用 RTMDet-Ins-tiny、OpenCV 猫脸级联与 ONNX Runtime Web。动图编码使用 gifenc。详见随附 NOTICE.txt。',
+    '三花猫来自 باسم 的 Calico kitten playing，按 CC BY-SA 4.0 改编。银灰猫来自 Tet 的 Moomin1，CC0。样片经过裁剪、静音和分屏。\n\n本地推理使用 RTMDet-Ins-tiny、RTMPose、Isa0 猫脸九点模型、OpenCV 猫脸级联与 ONNX Runtime Web。动图编码使用 gifenc。详见随附 NOTICE.txt。',
   )

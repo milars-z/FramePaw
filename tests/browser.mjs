@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-const url = process.env.FRAMEPAW_URL || 'http://127.0.0.1:8767/'
+const url = process.env.FRAMEPAW_URL || 'http://127.0.0.1:8768/'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 fs.mkdirSync('.cache', { recursive: true })
 try {
@@ -68,7 +68,9 @@ try {
       await page.locator('#targets button:not(.on)').first().click()
     }
     await page.selectOption('#bg', bg)
-    if (!(await page.isVisible('#fps'))) await page.click('summary')
+    if (!(await page.isVisible('#fps'))) await page.click('aside summary')
+    // Exact cadence check. Default edge trimming is tested independently.
+    await page.selectOption('#occlusion','keep')
     await page.selectOption('#fps', '8')
     await page.fill('#caption', name === 'duo' ? '一起上！' : '看我！')
     await page.click('#make')

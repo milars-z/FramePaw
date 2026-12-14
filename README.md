@@ -1,10 +1,13 @@
-# 帧爪 FramePaw Web 4
+# 帧爪 FramePaw Web 5
 
 在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
 
-[模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
+[神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
 
 ## 使用
+
+- 导入后默认选中推荐得分最高的片段。最多显示三个首选，标注峰值和推荐原因。可以展开完整动作，保留原有连续片段。勾选「面部定位」检查双眼、耳朵和嘴部的估计位置。彩色标记只在编辑时显示。
+- 想保留互相遮挡的动作，可在「保留内容」里选「互动小窗」。固定窗口内会显示原视频中的背景、其他动物和人，导出后请先检查。透明模式也可能残留旁人的手脚。面部变化只是候选线索，不能用来判断宠物情绪或健康。
 
 - 推荐最新桌面 Chrome 或 Edge。支持浏览器能解码的 MP4、WebM 等，最大 300 MB、0.4–180 秒。建议先用 3–10 秒的片段。视频解码能力取决于浏览器和系统。没有内置转码服务。
 - 打开页面，先试“盯紧小玩具”或“两只一起玩”。彩色蒙版、编号、标签颜色对应同一条轨迹。色条显示该目标的主色。按标签开关宠物，点蒙版里的脸指定特写中心。多人或多宠同框时人的移动不参与取景。
@@ -18,24 +21,35 @@
 
 ## 运行与构建
 
-已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。网页默认在 http://127.0.0.1:8767/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
+已拿到 Windows 便携包的用户，解压后双击“启动帧爪.cmd”。网页默认在 http://127.0.0.1:8768/ 。在启动窗口按 Ctrl+C 或运行“停止帧爪.cmd”。此包已包含模型和运行时，运行时无需下载。旧版 8766 仍采用磁盘项目目录，请核对地址。
 
 从 GitHub 源码构建，推荐 [Node.js 22 x64](https://nodejs.org/en/download) 和 [Python 3.13 x64](https://www.python.org/downloads/)。首次准备需联网或预先备齐下列文件。下面是 Windows PowerShell 命令。
 
 ```powershell
-git clone https://github.com/milars-z/FramePaw.git
+git clone --branch improve/expression-highlights https://github.com/milars-z/FramePaw.git
 Set-Location FramePaw
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 npm ci --ignore-scripts
 .\.venv\Scripts\python.exe tools/convert.py
+.\.venv\Scripts\python.exe tools/landmarks.py
 npm run build
 npm start
 ```
 
-macOS / Linux 使用 python3 创建环境，把 .venv 的 Python 路径替换为 .venv/bin/python。已激活虚拟环境时可用 npm run model 生成模型。打开 http://127.0.0.1:8767/ 。换端口先在 PowerShell 设置 `$env:PORT = '8877'`。从源码启动用 Ctrl+C 停止。不得直接双击 HTML，Worker、WASM 和模型需通过同源 HTTP 服务读取。
+macOS / Linux 使用 python3 创建环境，把 .venv 的 Python 路径替换为 .venv/bin/python。已激活虚拟环境时可用 npm run model 生成模型。打开 http://127.0.0.1:8768/ 。换端口先在 PowerShell 设置 `$env:PORT = '8877'`。从源码启动用 Ctrl+C 停止。不得直接双击 HTML，Worker、WASM 和模型需通过同源 HTTP 服务读取。
 
 ### 大文件、下载与校验
+
+新增权重由 tools/landmarks.py 校验并准备。自动下载失败时，可从以下固定链接手动下载，使用指定的本地文件名，再运行上述构建步骤。
+
+| 文件 | 本地路径 |
+| --- | --- |
+| [动物关键点，54.9 MB](https://huggingface.co/mlboydaisuke/RTMPose-Animal-AP10K-OpenVINO/resolve/07f3d5e0bea7d1d940a428247f6724c7faea7f83/rtm_animal_fp16.onnx) | .cache/pose-ready.onnx |
+| [猫脸图结构，0.3 MB](https://huggingface.co/Isa0/cat-detection/resolve/df0b32f90bc93e68b2fa2da6596885b54bf11ec7/cat_landmark_model.onnx) | .cache/cat_landmark_model.onnx |
+| [猫脸权重，6.2 MB](https://huggingface.co/Isa0/cat-detection/resolve/df0b32f90bc93e68b2fa2da6596885b54bf11ec7/cat_landmark_model.onnx.data) | .cache/cat_landmark_model.onnx.data |
+
+生产版本将三项打包成 pose.onnx、cat9.onnx 两个文件。SHA-256 记录在 [landmarks.py](tools/landmarks.py)。切勿从第三方来源加载不明模型。
 
 Git 仅包含源码、依赖清单、级联数据和小型授权样片。转换工具只接受下方固定版本的 XML 和 BIN，校验 SHA-256 后再解析。无法自动下载时请创建 .cache 目录手动放入原文件，然后重新执行转换与构建。
 
@@ -60,11 +74,16 @@ FramePaw/
 │   ├── index.html、style.css     单页界面、移动布局
 │   ├── app.js                    选段、视频取帧、资源释放
 │   ├── infer.js                  Web Worker、实例分割、弱目标复检
+│   ├── landmarks.js、signals.js  关键点与眼耳口局部变化
+│   ├── highlights.js             双宠互动、动作推荐
+│   ├── foreground.js、matte.js   人物重叠处理和蒙版边缘
+│   ├── continuity.js、occlusion.js、interaction.js、apng.js
 │   ├── face.js                   正面猫脸级联
 │   ├── tracks.js                 外观特征、匹配、同框互动和切镜头
 │   └── render.js                 蒙版、固定底图、镜头、贴纸和 GIF
 ├── public/                       演示视频和贴图，构建后含 pet.onnx 与 cat.json
 ├── tools/
+│   ├── landmarks.py、comparison.py  面部模型、开发者对照页
 │   ├── convert.py、cat.xml       固定来源、权重转换和猫脸级联
 │   ├── build.mjs                 准备静态页面
 │   └── serve.mjs                 只读本机服务
@@ -73,7 +92,7 @@ FramePaw/
 ├── requirements.txt              Python 构建依赖
 ├── package.json、package-lock.json
 ├── .cache/、.venv/、node_modules/ 仅开发机
-└── dist/                         生成的静态站点，约 37 MB
+└── dist/                         生成的静态站点，约 98 MB
 ```
 
 ## 隐私与网页部署

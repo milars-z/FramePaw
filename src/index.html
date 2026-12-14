@@ -27,7 +27,7 @@
         <div class="intro">
           <img src="./wave.png" alt="" class="leftCat" /><img src="./peek.png" alt="" class="rightCat" />
           <h1>把它的<span>小表情</span>，<br class="mobile" />做成 GIF</h1>
-          <p>挑一段视频，自动找出宠物动作，做成会动的聊天贴纸。</p>
+        <p>从眼神、耳朵和嘴部的小动作里，挑出适合做成表情包的瞬间。</p>
         </div>
         <button id="drop">
           <svg width="66" height="56" viewBox="0 0 66 56" aria-hidden="true">
@@ -83,8 +83,10 @@
             <div class="line wrap">
               <div id="targets"></div>
               <label><input id="show" type="checkbox" checked /> 彩色蒙版</label>
+              <label title="绿点为双眼，黄点为耳部，粉点为口部区域。低置信度时不显示"><input id="points" type="checkbox" /> 面部定位</label>
             </div>
             <small id="hint"></small>
+            <strong id="reason" aria-live="polite"></strong>
             <div id="clips"></div>
           </article>
           <aside>
@@ -93,7 +95,7 @@
               <span id="duration"></span>
             </div>
             <label class="field">保留内容
-              <select id="mode"><option value="pet">仅宠物</option><option value="interaction">场景交互 · 保留接触遮挡物</option></select>
+              <select id="mode"><option value="pet">仅宠物</option><option value="framed">互动小窗 · 保留局部原景</option><option value="interaction">场景交互 · 保留接触遮挡物</option></select>
             </label>
             <div class="options" id="styles">
               <button data-style="sticker" class="on">白边贴纸</button

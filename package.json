@@ -1,10 +1,10 @@
 {
   "name": "framepaw",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "",
   "scripts": {
-    "test": "node --test tests/unit.js tests/continuity.js tests/matte.js tests/occlusion.js tests/interaction.js",
-    "model": "python tools/convert.py",
+    "test": "node --test tests/unit.js tests/continuity.js tests/matte.js tests/occlusion.js tests/interaction.js tests/highlights.js",
+    "model": "python tools/convert.py && python tools/landmarks.py",
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",
     "e2e": "node tests/browser.mjs"

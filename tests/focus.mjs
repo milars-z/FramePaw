@@ -6,7 +6,7 @@ fs.mkdirSync('.cache',{recursive:true})
 try{
  const p=await b.newPage({viewport:{width:390,height:844}})
  p.setDefaultTimeout(25000)
- await p.goto(process.env.FRAMEPAW_URL||'http://127.0.0.1:8767/')
+ await p.goto(process.env.FRAMEPAW_URL||'http://127.0.0.1:8768/')
  await p.click('[data-demo=solo]')
  await p.waitForSelector('#targets button')
  assert(await p.evaluate(()=>document.body.scrollWidth<=innerWidth))

@@ -6,6 +6,8 @@ copyFileSync('node_modules/gifenc/dist/gifenc.esm.js', 'dist/gifenc.js')
 copyFileSync('node_modules/gifenc/LICENSE.md', 'dist/gifenc-license.txt')
 for (const f of [
   'pet.onnx',
+  'pose.onnx',
+  'cat9.onnx',
   'cat.json',
   'paw.svg',
   'duo.mp4',

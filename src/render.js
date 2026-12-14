@@ -1,6 +1,7 @@
 import { GIFEncoder, quantize, applyPalette } from './gifenc.js'
 import { color, center } from './tracks.js'
 import { petMatte } from './matte.js'
+import { competingMask } from './foreground.js'
 const petMattes = new WeakMap()
 function refined(d) {
   if (!petMattes.has(d)) petMattes.set(d, petMatte(d))
@@ -65,8 +66,8 @@ export function capture(video, frame) {
 }
 export function captureOcclusionGrid(video, frame) {
   const c = canvas(64)
-  c.drawImage(video, frame.x/8, frame.y/8, frame.w/8, frame.h/8)
-  return c.getImageData(0,0,64,64).data
+  c.drawImage(video, frame.x / 8, frame.y / 8, frame.w / 8, frame.h / 8)
+  return c.getImageData(0, 0, 64, 64).data
 }
 // Build one stationary plate from clean observations. Diffuse neighbouring colours into unseen areas.
 export function background(samples, frame) {
@@ -136,12 +137,7 @@ export function camera(frames, view, point) {
   const group = { x: x + w / 2, y: y + h / 2, size: Math.max(w, h) * 1.13 }
   const faces = all.filter((d) => d.face)
   const single = new Set(all.map((d) => d.track)).size === 1
-  if (
-    !single ||
-    view === 'group' ||
-    (view === 'auto' && !point)
-  )
-    return frames.map(() => group)
+  if (!single || view === 'group' || (view === 'auto' && !point)) return frames.map(() => group)
   const reference = faces[0]
   const rel = reference
     ? [(reference.face.x - reference.x) / reference.w, (reference.face.y - reference.y) / reference.h]
@@ -197,6 +193,33 @@ function stylize(ctx, opt) {
   }
   return result
 }
+// A stationary rounded window for intertwined animals. No pet pixels depend on matte quality.
+function sceneWindow(video, frame, cam, opt) {
+  const s = opt.size
+  const rect = canvas(s)
+  const w = Math.min(frame.w, cam.size),
+    h = Math.min(frame.h, cam.size)
+  const x = clamp(cam.x - w / 2, frame.x, frame.x + frame.w - w),
+    y = clamp(cam.y - h / 2, frame.y, frame.y + frame.h - h)
+  const zoom = (s * 0.945) / Math.max(w, h)
+  const left = (s - w * zoom) / 2,
+    top = (s - h * zoom) / 2
+  rect.beginPath()
+  rect.roundRect(left, top, w * zoom, h * zoom, s * 0.066)
+  rect.clip()
+  rect.drawImage(
+    video,
+    ((x - frame.x) / frame.w) * video.videoWidth,
+    ((y - frame.y) / frame.h) * video.videoHeight,
+    (w / frame.w) * video.videoWidth,
+    (h / frame.h) * video.videoHeight,
+    left,
+    top,
+    w * zoom,
+    h * zoom,
+  )
+  return stylize(rect, opt)
+}
 export function paint(video, f, cam, plate, opt, repair) {
   const s = opt.size,
     dest = canvas(s),
@@ -204,28 +227,35 @@ export function paint(video, f, cam, plate, opt, repair) {
     { size } = cam,
     left = cam.x - size / 2,
     top = cam.y - size / 2
+  if (opt.mode === 'framed') {
+    dest.drawImage(sceneWindow(video, f.frame, cam, opt).canvas, 0, 0)
+    return finish(dest, opt)
+  }
   for (const d of f.selected) fg.drawImage(matte(d).canvas, 0, 0)
   fg.globalCompositeOperation = 'destination-out'
-  for (const d of f.objects) if (!d.kind && d.score > 0.38) fg.drawImage(matte(d).canvas, 0, 0)
-  if(f.interactionMask) {
-    const map=canvas(64), image=map.createImageData(64,64)
-    for(let p=0;p<4096;p++)image.data[p*4+3]=f.interactionMask[p]
-    map.putImageData(image,0,0)
-    fg.globalCompositeOperation='source-over'
-    fg.drawImage(map.canvas,0,0,512,512)
+  for (const d of f.objects)
+    if (!d.kind && d.score > 0.38 && !competingMask(d, f.selected)) fg.drawImage(matte(d).canvas, 0, 0)
+  if (f.interactionMask) {
+    const map = canvas(64),
+      image = map.createImageData(64, 64)
+    for (let p = 0; p < 4096; p++) image.data[p * 4 + 3] = f.interactionMask[p]
+    map.putImageData(image, 0, 0)
+    fg.globalCompositeOperation = 'source-over'
+    fg.drawImage(map.canvas, 0, 0, 512, 512)
   }
   fg.globalCompositeOperation = 'source-in'
   fg.drawImage(capture(video, f.frame).canvas, 0, 0)
   if (repair) {
-    const matte = canvas(64), image = matte.createImageData(64,64)
-    for(let k=0;k<4096;k++) image.data[4*k+3]=repair.alpha[k]
-    matte.putImageData(image,0,0)
-    const patch=canvas(512)
-    patch.drawImage(repair.image,repair.dx*8,repair.dy*8)
-    patch.globalCompositeOperation='destination-in'
-    patch.drawImage(matte.canvas,0,0,512,512)
-    fg.globalCompositeOperation='source-over'
-    fg.drawImage(patch.canvas,0,0)
+    const matte = canvas(64),
+      image = matte.createImageData(64, 64)
+    for (let k = 0; k < 4096; k++) image.data[4 * k + 3] = repair.alpha[k]
+    matte.putImageData(image, 0, 0)
+    const patch = canvas(512)
+    patch.drawImage(repair.image, repair.dx * 8, repair.dy * 8)
+    patch.globalCompositeOperation = 'destination-in'
+    patch.drawImage(matte.canvas, 0, 0, 512, 512)
+    fg.globalCompositeOperation = 'source-over'
+    fg.drawImage(patch.canvas, 0, 0)
   }
   dest.drawImage(fg.canvas, left, top, size, size, 0, 0, s, s)
   const layer = stylize(dest, opt)
@@ -236,6 +266,10 @@ export function paint(video, f, cam, plate, opt, repair) {
     if (plate) dest.drawImage(plate, left, top, size, size, 0, 0, s, s)
   }
   dest.drawImage(layer.canvas, 0, 0)
+  return finish(dest, opt)
+}
+function finish(dest, opt) {
+  const s = opt.size
   if (opt.caption) {
     const text = opt.caption,
       sz = Math.round(s * 0.109)

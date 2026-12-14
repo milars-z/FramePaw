@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { existsSync, unlinkSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { extname } from 'node:path'
-const port = Number(process.env.PORT || 8767)
+const port = Number(process.env.PORT || 8768)
 const types = {
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',

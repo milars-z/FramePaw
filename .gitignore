@@ -3,6 +3,7 @@ node_modules/
 .venv/
 dist/
 *.onnx
+*.onnx.data
 *.bin
 *.wasm
 *.zip

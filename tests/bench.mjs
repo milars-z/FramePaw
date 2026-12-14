@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core'
 const b = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const p = await b.newPage()
-  await p.goto(process.env.FRAMEPAW_URL || 'http://127.0.0.1:8767/')
+  await p.goto(process.env.FRAMEPAW_URL || 'http://127.0.0.1:8768/')
   const counts = await p.evaluate(async () => {
     const { track } = await import('./tracks.js')
     const worker = new Worker('./infer.js', { type: 'module' })
