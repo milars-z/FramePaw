@@ -1,5 +1,7 @@
 # 帧爪 FramePaw Web 5.4
 
+[查看 5.4.0 版本总结与实测记录](CHANGELOG.md)
+
 在浏览器中把宠物视频做成 GIF。原片留在当前标签页。只需选择视频、点选动作、生成并下载。无需第三方 API、密钥、用户账号、云端推理或上传服务器。
 
 [5.4 量化、硬件选择与实测](docs/speed.md) · [Cutie 与 SAM 的区别](docs/cutie-vs-sam.md) · [5.3 浏览器 Cutie 部署与实测](docs/cutie-web.md) · [5.2 稳定蒙版、SAM 2.1 和 Cutie 实测及安装](docs/temporal.md) · [选段偏好与五组实测](docs/selection.md) · [神态选段和盲测](docs/expressions.md) · [Web 4 模型与实测](docs/research.md) · [素材与许可](docs/NOTICE.txt) · [项目仓库](https://github.com/milars-z/FramePaw)
